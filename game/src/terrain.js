@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { WORLD_BOUNDS, LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, PALETTE } from './world-data.js';
+import { WORLD_BOUNDS, LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, ROADS, PALETTE } from './world-data.js';
 import { placeModel, placeModelBatch, mergeGeometries } from './assets.js';
 import { flagstone } from './proc-textures.js';
 
@@ -17,24 +17,39 @@ const routeDistance = (x, z, route) => {
   return d;
 };
 
-// Analytic valley floor: a shallow sinuous river trough, rising north/east shelves and soft clearings.
+// Analytic valley floor: a shallow sinuous river trough, plus biome-specific shapes.
 export function terrainHeight(x, z) {
-  const channelDistance = Math.abs(z - riverZ(x));
-  const channel = 5.2 * (1 - smooth(22, 62, channelDistance));
-  const broadHills = 2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011);
-  const northRise = 21 * smooth(-90, 14, -z);
-  const eastRise = 43 * smooth(125, 410, x);
-  const ridge = 29 * smooth(205, 296, -z) * (0.5 + 0.5 * Math.sin(x * 0.014 + 1.2));
-  let h = -channel + broadHills + northRise + eastRise + ridge;
-  const spawnEase = Math.max(0, 1 - Math.hypot(x, z - 118) / 42);
-  h = THREE.MathUtils.lerp(h, 3.1, smooth(0.48, 1, spawnEase));
-  for (const p of LANDMARKS) {
+  const baseHeight = (x, z) => {
+    const northRise = 21 * smooth(-90, 14, -z);
+    const eastRise = 22 * smooth(125, 410, x);
+    const ridge = 29 * smooth(205, 296, -z) * (0.5 + 0.5 * Math.sin(x * 0.014 + 1.2));
+    const channelDistance = Math.abs(z - riverZ(x));
+    const channel = 5.2 * (1 - smooth(22, 62, channelDistance));
+    const broadHills = 2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011);
+    let h = -channel + broadHills + northRise + eastRise + ridge;
+    const spawnDist = Math.hypot(x, z - 118);
+    return THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist));
+  };
+  let h = baseHeight(x, z);
+  h += 35 * smooth(300, 560, -x) * smooth(220, 420, -z);
+  h += 3 * smooth(420, 650, x);
+  h = THREE.MathUtils.lerp(h, 1.2, smooth(260, 430, z) * 0.75);
+  h += 4 * (smooth(640, 760, Math.abs(x)) + smooth(450, 560, Math.abs(z)));
+  
+  const majors = [
+    {x: 560, z: -260}, {x: -560, z: -380}, {x: -60, z: 430},
+    {x: -118, z: -58}, {x: 128, z: -80}, {x: 2, z: -132}, {x: -235, z: 92}, {x: 225, z: 72}, {x: 0, z: 118}
+  ];
+  for (const p of majors) {
     const r = Math.hypot(x - p.x, z - p.z);
-    const t = 1 - smooth(22, 52, r);
-    const plateau = 2.2 * Math.sin(p.x * 0.016 + p.z * 0.009) + 1.65 * Math.sin(p.z * 0.023 - p.x * 0.011) + 21 * smooth(-90, 14, -p.z) + 43 * smooth(125, 410, p.x) + 29 * smooth(205, 296, -p.z) * (0.5 + 0.5 * Math.sin(p.x * 0.014 + 1.2)) + 1.5;
-    h = THREE.MathUtils.lerp(h, plateau, t);
+    h = THREE.MathUtils.lerp(h, baseHeight(p.x, p.z) + 1.5, 1 - smooth(26, 60, r));
   }
-  return h;
+  let d = Infinity;
+  for (const r of ROADS) d = Math.min(d, routeDistance(x, z, r.points));
+  const baseNoHills = baseHeight(x, z) - (2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011));
+  h = THREE.MathUtils.lerp(h, baseNoHills, (1 - smooth(4, 14, d)) * 0.8);
+  const spawnDist = Math.hypot(x, z - 118);
+  return THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist));
 }
 
 function seeded(seed = 0x51a7e) {
@@ -92,7 +107,11 @@ function polyLength(points) {
 
 export function buildTerrain(scene, assets = null) {
   sceneModelBatches._parent = scene;
-  const cols = 240, rows = 160;
+  for (const r of ROADS) {
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0xb98a5a, roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    scene.add(new THREE.Mesh(ribbonGeometry(r.points, 8, 0.12), roadMat));
+  }
+  const cols = 300, rows = 220;
   const geo = new THREE.PlaneGeometry(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, cols, rows);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, colors = [];
@@ -111,6 +130,10 @@ export function buildTerrain(scene, assets = null) {
     const noise = Math.sin(x * 0.041 + Math.sin(z * 0.027)) * Math.cos(z * 0.036 - x * 0.019);
     const patch = smooth(0.3, 0.6, noise);
     let c = grass.clone().lerp(meadow, 0.28 + patch * 0.42).lerp(warmMeadow, Math.max(0, noise - 0.18) * 0.24).lerp(sage, Math.max(0, -noise) * 0.44).lerp(sand, bank * 0.7).lerp(rock, terrace * 0.82);
+    if (h > 38 || (x < -200 && z < -200)) c.lerp(new THREE.Color(0xeaf4ff), 0.6);
+    else if (x > 430) c.lerp(new THREE.Color(0xc9a06a), 0.5);
+    else if (z > 300) c.lerp(new THREE.Color(0x4a7a4a), 0.4);
+    else if (Math.hypot(x + 118, z + 58) < 180) c.lerp(new THREE.Color(0x2d4f2d), 0.3);
     const d = Math.min(routeDistance(x, z, LOW_CAUSEWAY_ROUTE), routeDistance(x, z, HIGH_TERRACE_ROUTE));
     c.lerp(new THREE.Color(0x7a5f45), (1 - smooth(2.6, 7.5, d)) * 0.55);
     c.lerp(new THREE.Color(0xc49a68), (1 - smooth(0.8, 3.2, d)) * 0.5);

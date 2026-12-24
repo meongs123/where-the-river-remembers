@@ -1,15 +1,17 @@
-import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
+import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, DISTRICTS, ROADS, POIS, MAJOR_LANDMARKS } from './world-data.js';
 import { riverZ } from './terrain.js';
+import { createScreens } from './screens.js';
 
 const byId = id => document.getElementById(id);
-const mapX = x => 5 + (x + 450) / 900 * 142;
-const mapY = z => 5 + (z + 300) / 600 * 96;
+const mapX = x => 5 + (x + 760) / 1520 * 186;
+const mapY = z => 5 + (z + 560) / 1120 * 134;
 
 export function createHud() {
+  const screens = createScreens();
   const task = byId('task-copy'), timerEl = byId('timer'), countEl = byId('lantern-count');
   const fill = byId('tide-fill'), tideLabel = byId('tide-label'), arrow = byId('marker-arrow'), canvas = byId('minimap'), ctx = canvas.getContext('2d');
   const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance'), hookEl = byId('hook-line');
-const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
+  const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
   const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
   let lastMap = 0, toastUntil = 0, popupTimer = 0, lastPrompt = null, lastHook = '';
   function showToast(text, now = performance.now() / 1000) { toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2.4; }
@@ -39,13 +41,13 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
     ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
   }
   function drawMap(state, now) {
-    ctx.clearRect(0, 0, 152, 106); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, 152, 106);
+    ctx.clearRect(0, 0, 196, 144); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, 196, 144);
     ctx.fillStyle = '#117c78'; ctx.beginPath();
-    for (let i = 0; i <= 40; i++) { const x = -450 + i * 900 / 40, z = riverZ(x) - 24; const px = mapX(x), py = mapY(z); if (!i) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
-    for (let i = 40; i >= 0; i--) { const x = -450 + i * 900 / 40, z = riverZ(x) + 24; ctx.lineTo(mapX(x), mapY(z)); }
+    for (let i = 0; i <= 40; i++) { const x = -760 + i * 1520 / 40, z = riverZ(x) - 24; const px = mapX(x), py = mapY(z); if (!i) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+    for (let i = 40; i >= 0; i--) { const x = -760 + i * 1520 / 40, z = riverZ(x) + 24; ctx.lineTo(mapX(x), mapY(z)); }
     ctx.closePath(); ctx.fill();
     ctx.beginPath();
-    for (let i = 0; i <= 42; i++) { const x = -260 + i * 420 / 42, z = riverZ(x) + 18; if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z)); }
+    for (let i = 0; i <= 42; i++) { const x = -760 + i * 1520 / 42, z = riverZ(x) + 18; if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z)); }
     ctx.strokeStyle = '#55f1eb'; ctx.lineWidth = 3; ctx.setLineDash([]); ctx.stroke();
     (state.docks || []).forEach(d => {
       const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
@@ -57,6 +59,26 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
       const cx = mapX(-45), cy = mapY(52); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx-9, cy-9); ctx.lineTo(cx+9, cy+9); ctx.moveTo(cx+9, cy-9); ctx.lineTo(cx-9, cy+9); ctx.stroke();
       ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(cx - 9, cy - 9); ctx.lineTo(cx + 9, cy + 9); ctx.moveTo(cx + 9, cy - 9); ctx.lineTo(cx - 9, cy + 9); ctx.stroke();
+    }
+    DISTRICTS.forEach(d => {
+      const css = '#' + d.color.toString(16).padStart(6, '0');
+      ctx.beginPath(); ctx.arc(mapX(d.x), mapY(d.z), d.radius * 186 / 1520 + 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = css + '44'; ctx.fill();
+      ctx.strokeStyle = css; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#24301f'; ctx.font = '8px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(d.name, mapX(d.x), mapY(d.z));
+    });
+    ROADS.forEach(r => route(r.points, '#f3e2b3', [3, 3]));
+    POIS.forEach(p => {
+      ctx.beginPath(); ctx.arc(mapX(p.x), mapY(p.z), 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff6da'; ctx.fill();
+    });
+    MAJOR_LANDMARKS.forEach(p => {
+      ctx.beginPath(); ctx.arc(mapX(p.x), mapY(p.z), 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffbc63'; ctx.fill();
+    });
+    if (state.player && state.activeContract && state.activeContract.to) {
+      route([{ x: state.player.x, z: state.player.z }, { x: state.activeContract.to.x, z: state.activeContract.to.z }], '#ffbc63', [4, 4]);
     }
     LANDMARKS.forEach((p, i) => {
       const x = mapX(p.x), y = mapY(p.z), lit = state.litIds.includes(i), next = i === state.nextIndex, then = i === state.thenIndex;
@@ -86,8 +108,8 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
     const tide = state.tide || { level: 0, flooded: false, secondsToFlood: 18, label: 'TIDE FLOODS IN 0:18' };
     tideLabel.textContent = tide.label;
     const phase = tide.phase, ht = phase === 'flooded' ? "Causeway flooded — take the terrace or the skiff." : phase === 'ebbing' ? "Tide ebbing — the causeway is reopening, mind the water." : phase === 'rising' ? "Tide rising — cross the causeway now, or climb." : "Tide rises soon — low causeway now, or climb before it drowns.";
-    if (ht !== lastHook) { hookEl.textContent = ht; lastHook = ht; }
-    countEl.textContent = `✦  ${state.litCount} / 5`;
+    if (ht !== lastHook) { if (hookEl) hookEl.textContent = ht; lastHook = ht; }
+    countEl.textContent = `✦ ${state.litCount}/5 · ◆ ${state.contracts?.shards||0}/90 · ▤ ${state.contracts?.contractsDone||0}/36`;
     fill.style.width = `${Math.max(0, Math.min(1, tide.level)) * 100}%`;
     if (state.nextIndex >= 0) {
       const p = LANDMARKS[state.nextIndex], dx = p.x - state.player.x, dz = p.z - state.player.z;
@@ -98,6 +120,7 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
     } else arrow.style.display = distanceEl.style.display = 'none';
     if (now >= toastUntil) toast.classList.remove('visible');
     if (now - lastMap > 0.15) { drawMap(state, now); lastMap = now; }
+    screens.update(state);
   }
-  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, setActionPrompt, overlay };
+  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, setActionPrompt, overlay, toggleScreen: screens.toggle, isScreenOpen: screens.isOpen };
 }

@@ -121,6 +121,13 @@ export function createNpcs(scene, assets = null) {
     { x: -235, z: 92, offsets: [[16, 10], [24, -6], [-4, 16]],
       names: ['Ana · tea', 'Pell · maps', 'Runa · bells'] },
     { x: 225, z: 94, offsets: [[-5, 1], [5, 1]], names: ['Soren · Ember Watch', 'Vera · Ember Watch'], wander: 2.2 },
+    { x: 0, z: 118, offsets: [[-10, 8], [9, 6], [2, -14]], names: ['Wren · courier', 'Old Tam · well keeper', 'Lio · kite maker'] },
+    { x: -118, z: -58, offsets: [[-12, 9], [11, 7]], names: ['Sister Bell · shrine', 'Fen · mushroom gatherer'] },
+    { x: 128, z: -80, offsets: [[-13, 8], [12, 10]], names: ['Marta · miller', 'Joss · grain runner'] },
+    { x: 2, z: -132, offsets: [[-11, 8], [10, 6]], names: ['Professor Vale · observatory', 'Iris · lens polisher'] },
+    { x: 560, z: -260, offsets: [[-14, 10], [13, 8]], names: ['Dain · quarry boss', 'Sef · crystal cutter'] },
+    { x: -560, z: -380, offsets: [[10, 9]], names: ['Yara · snow shrine'] },
+    { x: -60, z: 430, offsets: [[-12, 8], [11, 9]], names: ['Moss · reed weaver', 'Pip · frog catcher'] },
   ];
   const npcs = [];
   let index = 0;
@@ -207,5 +214,5 @@ export function createNpcs(scene, assets = null) {
       }
     }
   }
-  return { update };
+  return { update, count: npcs.length };
 }

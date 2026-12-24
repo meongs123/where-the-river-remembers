@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNiIgZmlsbD0iIzE4MmMyZSIvPjxwYXRoIGQ9Ik0xNiA0IDI1IDE2IDE2IDI4IDcgMTZaIiBmaWxsPSIjZTZiZDcyIi8+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iNCIgZmlsbD0iI2ZmYmQ2OCIvPjwvc3ZnPg==">
-<title>Where the River Remembers</title>
+<title>Where the River Remembers — 9 Districts, 36 Landmarks, 36 Contracts, 3 Vehicles</title>
 <style>
 :root{color-scheme:dark;--ink:#32251c;--brass:#d7a65c;--paper:#f2dfb4;--deep:#182c2e}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#182c2e;font-family:Georgia,"Times New Roman",serif;color:var(--paper)}
@@ -13,13 +13,13 @@
 #hud-top{position:absolute;top:12px;left:16px;right:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .plate{border:1px solid #d3a75eaa;background:linear-gradient(135deg,#302921dc,#182b2dd9);box-shadow:0 5px 22px #09171788,inset 0 0 0 2px #241f19aa;padding:9px 12px;border-radius:3px}
 #task{font-size:16px;letter-spacing:.035em;color:#f4dfb6;width:min(250px,34vw);max-width:250px}#task-copy small{display:block;margin-top:3px;font-size:10px;letter-spacing:.04em;color:#dfc18b;white-space:nowrap}
-#stats{display:flex;gap:12px;margin-right:180px;font-size:17px;white-space:nowrap;color:#f6d69a}#timer{font-size:22px;font-weight:bold;letter-spacing:.06em}#timer,#lantern-count{font-variant-numeric:tabular-nums}
+#stats{position:absolute;top:166px;right:16px;display:flex;gap:12px;font-size:17px;white-space:nowrap;color:#f6d69a}#timer{font-size:22px;font-weight:bold;letter-spacing:.06em}#timer,#lantern-count{font-variant-numeric:tabular-nums}
 #tide-wrap{margin-top:7px;padding:0;border:0;background:none;box-shadow:none;width:100%}
 #tide-label{display:flex;justify-content:space-between;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#e9c787;margin-bottom:4px}
 #tide-bar{height:6px;border:1px solid #d9b26d;background:#172729;box-shadow:inset 0 1px 4px #050c0d;overflow:hidden}
 #tide-fill{height:100%;width:36%;background:linear-gradient(90deg,#638c81,#d9b65e,#d68154);box-shadow:0 0 9px #e5b964}
 #minimap-wrap{position:absolute;right:16px;top:12px;padding:5px;background:#27261edb;border:1px solid #d3a75e;box-shadow:0 4px 18px #09171788}
-#minimap{display:block;width:152px;height:106px;background:#264044;border:1px solid #ad8b55}
+#minimap{display:block;width:196px;height:144px;background:#264044;border:1px solid #ad8b55}
 #action-prompt{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 18px 10px 12px;background:linear-gradient(135deg,#302921e8,#182b2de8);border:2px solid #ffc16b;border-radius:6px;font-size:22px;font-weight:bold;letter-spacing:.04em;color:#ffe9bd;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .15s;pointer-events:none;z-index:5}
 #action-prompt.visible{opacity:1;visibility:visible}
 #action-prompt .keycap{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 6px;background:linear-gradient(#fff3d6,#e8c98a);color:#32251c;border:2px solid #8a6428;border-bottom-width:5px;border-radius:6px;font-size:20px;font-weight:900;text-shadow:none;box-shadow:0 3px 8px #0009}
@@ -32,14 +32,32 @@
 #game-overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:#081414aa;pointer-events:none;text-shadow:0 2px 8px #091313}
 #loading{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:#182c2e}
 #loading.hidden{display:none}
-#graphics-btn{position:fixed;bottom:70px;right:14px;z-index:20;pointer-events:auto;font:13px Georgia,"Times New Roman",serif;letter-spacing:.03em;color:#f0e2c8;background:rgba(18,16,24,.82);border:1px solid #b38a4e;border-radius:8px;padding:7px 13px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#graphics-btn{position:fixed;bottom:70px;right:14px;z-index:20;pointer-events:auto;font:11px Georgia,"Times New Roman",serif;letter-spacing:.03em;color:#f0e2c8;background:rgba(18,16,24,.82);border:1px solid #b38a4e;border-radius:8px;padding:4px 9px;cursor:pointer;opacity:.8;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #graphics-btn:hover{color:#fff3d8;border-color:#d3a75e}
 #loading-panel{width:min(430px,calc(100vw - 36px));padding:22px 28px;text-align:center;border:1px solid #d3a75e;background:linear-gradient(145deg,#302921f5,#182b2df5);box-shadow:0 14px 55px #071010cc,inset 0 0 0 3px #241f19aa;border-radius:4px;font-family:Georgia,"Times New Roman",serif}
 #loading-text{margin:0;color:#f4dfb6;font-size:19px;letter-spacing:.035em}
 #game-overlay.visible{display:flex;pointer-events:auto}#overlay-panel{width:min(430px,calc(100vw - 36px));padding:22px 28px;text-align:center;border:1px solid #d3a75e;background:linear-gradient(145deg,#302921f5,#182b2df5);box-shadow:0 14px 55px #071010cc,inset 0 0 0 3px #241f19aa;border-radius:4px;cursor:pointer}
 #overlay-title{margin:0 0 16px;color:#f4dfb6;font-size:34px;line-height:1.08}#overlay-copy{margin:0 0 22px;color:#e6c589;font-size:18px;line-height:1.5}#overlay-hint{margin:0;color:#f6e8ca;font-size:15px;letter-spacing:.035em}
-@keyframes popup-rise{0%{opacity:0;transform:translate(-50%,16px) scale(.9)}12%{opacity:1;transform:translate(-50%,0) scale(1.04)}25%{transform:translate(-50%,0) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-28px) scale(.98);visibility:hidden}}
-@media(max-width:680px){#stats{margin-right:0}#minimap-wrap{top:58px}.toast{bottom:70px}#popup{top:29%}}
+#content-strip{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.88);border:1.5px solid #c9a45c;border-radius:10px;color:#ffe9bb;font:700 13.5px Georgia,serif;letter-spacing:.06em;padding:7px 16px;text-align:center;max-width:36vw;line-height:1.3;pointer-events:none}
+#contract-panel{position:fixed;left:16px;top:122px;width:252px;z-index:30;background:rgba(10,26,28,.85);border:1.5px solid #c9a45c;border-radius:10px;padding:9px 12px;pointer-events:none}
+#contract-header{font-size:10px;letter-spacing:.1em;color:#c9a45c;margin-bottom:4px}
+#contract-title{font-weight:bold;font-size:15px;color:#ffe9bb;margin-bottom:4px}
+#contract-copy{font-size:12.5px;color:#d8e6dd;line-height:1.45}
+#controls-bar{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.82);border:1px solid rgba(201,164,92,.7);border-radius:999px;color:#e8f0e4;font:12.5px Georgia,serif;padding:5px 16px;white-space:nowrap;pointer-events:none}
+#screen-overlay{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(6,18,20,.74)}
+#screen-overlay.open{display:flex}
+#screen-panel{background:#10282b;border:2px solid #c9a45c;border-radius:14px;width:min(960px,94vw);max-height:92vh;overflow:auto;padding:16px 20px;color:#f2ead2;font-family:Georgia,serif}
+#screen-title{font-size:24px;font-weight:bold;color:#c9a45c;margin-bottom:10px}
+.contract-row{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;border-bottom:1px solid rgba(201,164,92,.25);cursor:pointer;font-size:13.5px}
+.contract-row:hover{background:rgba(255,233,187,.08)}
+.contract-row.active{color:#ffd98a;font-weight:bold}
+.contract-row.done{opacity:.45;text-decoration:line-through}
+#screen-body .cols{display:grid;grid-template-columns:1fr 1fr;gap:2px 22px}
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat-card{background:rgba(255,233,187,.07);border:1px solid rgba(201,164,92,.45);border-radius:10px;padding:12px;text-align:center}
+.stat-card b{font-size:26px;color:#ffd98a;display:block}
+#bigmap{width:100%;height:auto;border-radius:8px}
+@media (max-width:760px){#content-strip{font-size:10.5px;max-width:50vw}#contract-panel{width:40vw;top:auto;bottom:118px}#controls-bar{display:none}}
 @media(max-width:620px){#hud-top{top:8px;left:8px;right:8px;gap:6px}.plate{padding:7px 8px}#stats{gap:7px;font-size:12px}#task{width:48vw;max-width:48vw;font-size:13px}#task-copy small{font-size:8px}#minimap-wrap{right:8px;top:58px;padding:4px}#minimap{width:120px;height:84px}#hook-line{bottom:18px;font-size:15px}.toast{bottom:140px;font-size:13px}#action-prompt{bottom:76px;font-size:15px;padding:7px 12px 7px 9px;gap:7px}#action-prompt .keycap{min-width:27px;height:27px;font-size:16px}#popup{font-size:12px;top:29%}}
 </style>
 </head>
@@ -50,13 +68,25 @@
     <div class="plate" id="task"><div id="task-copy">Find the old crossing</div><section id="tide-wrap"><div id="tide-label"><span>Tide</span><span>ebb&nbsp; · &nbsp;flow</span></div><div id="tide-bar"><div id="tide-fill"></div></div></section></div>
     <div class="plate" id="stats"><span id="timer">DUSK&nbsp; 00:00</span><span id="lantern-count">✦&nbsp; 0 / 5</span></div>
   </header>
-  <div id="minimap-wrap"><canvas id="minimap" width="152" height="106"></canvas></div>
+  <div id="minimap-wrap"><canvas id="minimap" width="196" height="144"></canvas></div>
   <div id="marker-arrow">▲</div><div id="target-distance">0 m</div>
+  <div id="hook-line"></div>
   <div id="toast" class="toast"></div>
   <div id="action-prompt"><span class="keycap">E</span><span id="action-prompt-text">Board Skiff</span></div>
   <div id="popup" aria-live="polite"></div>
-  <div id="hook-line">Tide rises soon — low causeway now, or climb before it drowns.</div>
-</div>
+  <div id="content-strip"></div>
+  <div id="contract-panel">
+    <div id="contract-header">ACTIVE CONTRACT</div>
+    <div id="contract-title"></div>
+    <div id="contract-copy"></div>
+  </div>
+  <div id="controls-bar">WASD move · E interact / vehicle · SPACE jump · M map · B board · L ledger</div>
+  <div id="screen-overlay">
+    <div id="screen-panel">
+      <div id="screen-title"></div>
+      <div id="screen-body"></div>
+    </div>
+  </div>
 <div id="game-overlay" role="button" aria-label="Play again"><section id="overlay-panel"><h1 id="overlay-title"></h1><p id="overlay-copy"></p><p id="overlay-hint">Press R or click to play again</p></section></div>
 <div id="loading"><div id="loading-panel"><p id="loading-text">Loading the valley… 0%</p><div id="progress-container" style="width:100%;height:4px;background:#172729;margin-top:12px;border:1px solid #d3a75e;"><div id="progress-fill" style="height:100%;width:0%;background:#d3a75e;"></div></div></div></div>
 <button id="graphics-btn">Graphics: Auto</button>

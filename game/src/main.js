@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildTerrain, buildWater, buildRoutes, terrainHeight, riverZ, updateWater, updateGrassWind } from './terrain.js';
 import { LANDMARKS, SPAWN } from './world-data.js';
+import { createContinent } from './continent.js';
+import { createSystems } from './systems.js';
 import { buildLandmarks, colliders } from './landmarks.js';
 import { createDressing } from './dressing.js';
 import { createPlayer } from './player.js';
@@ -9,6 +11,7 @@ import { createTide } from './tide.js';
 import { createSkiff } from './skiff.js';
 import { createNpcs } from './npcs.js';
 import { createTrade } from './trade.js';
+import { createVehicles } from './vehicles.js';
 import { loadAssets } from './assets.js';
 import { createAudio } from './audio.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.min.js';
@@ -182,7 +185,14 @@ const loadingOverlay = document.getElementById('loading');
 if (loadingOverlay) loadingOverlay.classList.add('hidden');
 
 const ground = buildTerrain(scene, assets), water = buildWater(scene);
-buildRoutes(scene, assets);
+const continent = createContinent(scene, assets, terrainHeight, (name, kind) => hud.showToast(`Discovered: ${name} (${kind})`));
+const systems = createSystems(scene, terrainHeight, (kind, data) => {
+  if (kind === 'shard') { hud.popup(`MEMORY SHARD ${data}/90`, '#ffd98a'); audio.bell(); }
+});
+const vehicles = createVehicles(scene, terrainHeight, (kind, data) => {
+  if (kind === 'arrive') hud.popup(`Arrived${data ? ': ' + data : ''}`, '#ffd98a');
+});
+let vehicleRiding = false;
 const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
 const dressing = createDressing(scene, terrainHeight);
 let courierLantern = null; player.group.traverse(o => { if (!courierLantern && o.isPointLight) courierLantern = o; });
@@ -197,7 +207,7 @@ const trade = createTrade({
 });
 function closeTrade() { tradeOpen = false; trade.close(); }
 function nearMira() { const p = player.position; return Math.hypot(p.x - 211, p.z - 82) <= 16 && !riding; }
-let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 60;
+let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 150;
 let coins = 0, boostUntil = 0, tradeOpen = false, floodSeconds = 0, skiffRides = 0;
 const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
@@ -233,6 +243,14 @@ function onPointerDown(event) {
   raycaster.setFromCamera(pointer, camera);
   const skiffHits = raycaster.intersectObjects([skiff.group, ...skiff.docks.map(d => d.group)], true);
   if (skiffHits.length && skiff.nearestDock(player.position, DOCK_RADIUS, riding) >= 0) { interact(); return; }
+  if (systems.canDeliver(player.position)) {
+    const c = systems.deliver();
+    coins += c.rewardCoins;
+    duskRemaining += c.rewardSeconds;
+    hud.popup(`CONTRACT DONE +${c.rewardSeconds}s +${c.rewardCoins} coins`);
+    audio.bell();
+    return;
+  }
   const hits = raycaster.intersectObject(ground, false);
   if (hits.length) setMarker(hits[0].point.x, hits[0].point.z);
 }
@@ -242,7 +260,7 @@ function finish(nextMode) {
   if (mode !== 'playing') return;
   mode = nextMode;
   if (mode === 'won') {
-    const rank = duskRemaining >= 22 ? 'S' : duskRemaining >= 12 ? 'A' : duskRemaining >= 5 ? 'B' : 'C';
+    const rank = duskRemaining >= 55 ? 'S' : duskRemaining >= 32 ? 'A' : duskRemaining >= 14 ? 'B' : 'C';
     let best = elapsed;
     try {
       const stored = Number(localStorage.getItem('wtr-best-seconds'));
@@ -274,44 +292,62 @@ function interact() {
     return;
   }
   if (riding) { hud.showToast('Sail to a glowing SKIFF ring, then press E to step ashore', elapsed); return; }
-  if (nearMira()) { tradeOpen = true; trade.open(coins); return; }
+  if (systems.canDeliver(p)) { const c = systems.deliver(); coins += c.rewardCoins; duskRemaining += c.rewardSeconds; hud.popup(`CONTRACT DONE +${c.rewardSeconds}s +${c.rewardCoins} coins`, '#ffe3b2'); audio.bell(); return; }
   const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
     .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
-  if (!nearby) { hud.showToast('Press E at a glowing SKIFF ring to board, or at an unlit beacon to light it', elapsed); return; }
-  lit[nearby.index] = true; landmarks.setCompleted(nearby.index);
-  coins += 1;
-  audio.bell();
-  const finalLantern = lit.every(Boolean);
-  hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +8s · +1 koin', '#ffe3b2');
-  if (!finalLantern) duskRemaining += 8;
-  if (finalLantern) finish('won');
+  if (nearby) {
+    lit[nearby.index] = true; landmarks.setCompleted(nearby.index);
+    coins += 1;
+    audio.bell();
+    const finalLantern = lit.every(Boolean);
+    hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +15s · +1 koin', '#ffe3b2');
+    if (!finalLantern) duskRemaining += 15;
+    if (finalLantern) finish('won');
+    return;
+  }
+  const vNear = vehicles.nearVehicle(p);
+  if (!riding && vNear) {
+    vehicles.board(vNear.kind);
+    vehicleRiding = true;
+    hud.showToast(vNear.label, elapsed);
+    return;
+  }
+  if (nearMira()) { tradeOpen = true; trade.open(coins); return; }
+  hud.showToast('Press E at a glowing SKIFF ring to board, or at an unlit beacon to light it', elapsed);
 }
 function currentActionPrompt() {
   if (mode !== 'playing') return null;
   const p = player.position;
   const dockIndex = skiff.nearestDock(p, DOCK_RADIUS, riding);
-  if (dockIndex >= 0) return riding ? 'Step Ashore' : 'Board Skiff';
-  if (riding) return null;
-  if (nearMira()) return 'Talk to Mira';
+  if (riding) return dockIndex >= 0 ? 'Step Ashore' : null;
+  if (systems.canDeliver(p)) return 'Deliver Contract';
   const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
     .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
-  return nearby ? 'Light Lantern' : null;
+  if (nearby) return 'Light Lantern';
+  const vNear = vehicles.nearVehicle(p);
+  if (vNear) return vNear.label;
+  if (dockIndex >= 0) return 'Board Skiff';
+  if (nearMira()) return 'Talk to Mira';
+  return null;
 }
 function restart() {
-  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 60; elapsed = 0; tideOffset = 0;
+  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 150; elapsed = 0; tideOffset = 0;
   coins = 0; boostUntil = 0; floodSeconds = 0; skiffRides = 0; closeTrade();
   lastDuskT = -1; ambienceAccumulator = 0;
+  vehicles.reset(); vehicleRiding = false;
+  systems.reset();
   landmarks.reset(); player.reset(SPAWN.x, SPAWN.z); skiff.reset(tide.state.waterY); player.snapCamera(camera); clearMarker();
   targetKey = '';
   for (const key of Object.keys(keys)) keys[key] = false;
   previousTidePhase = ''; hud.hideOverlay(); hud.resetTransient();
 }
 hud.overlay.addEventListener('click', restart);
+window.addEventListener('select-contract',e=>systems.setActive(e.detail));
 window.addEventListener('keydown', event => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();
   audio.unlock();
-  if (event.code === 'KeyM') { audio.toggleMute(); return; }
-  if (event.code === 'Escape') { closeTrade(); return; }
+  if(event.code==='KeyN'){audio.toggleMute();return;} if(event.code==='KeyM'){hud.toggleScreen('map');return;} if(event.code==='KeyB'){hud.toggleScreen('board');return;} if(event.code==='KeyL'){hud.toggleScreen('ledger');return;}
+  if (event.code === 'Escape') { hud.toggleScreen(null); closeTrade(); return; }
   if (event.code === 'KeyR') { restart(); return; }
   if (event.code === 'KeyG') { cycleGraphics(); return; }
   if (mode !== 'playing') return;
@@ -334,11 +370,15 @@ function syncTide() {
 function animate() {
   requestAnimationFrame(animate);
   const realDelta = clock.getDelta(), dt = Math.min(realDelta, 0.25), frozen = tradeOpen;
-  if (mode === 'playing' && !frozen) { elapsed += dt; duskRemaining = Math.max(0, duskRemaining - dt); }
+  if (mode === 'playing' && !frozen && !(hud.isScreenOpen && hud.isScreenOpen())) {
+    elapsed += dt;
+    systems.update(elapsed, player.position, systems.active()?.to);
+    duskRemaining = Math.max(0, duskRemaining - dt);
+  }
   fpsWindowFrames++; fpsWindowSeconds += realDelta;
   if (fpsWindowSeconds >= 0.5) { fps = fpsWindowFrames / fpsWindowSeconds; fpsWindowFrames = 0; fpsWindowSeconds = 0; }
   syncTide();
-  if (mode === 'playing' && !frozen) {
+  if (mode === 'playing' && !frozen && !(hud.isScreenOpen && hud.isScreenOpen())) {
     let pending = dt;
     while (pending > 0) {
       const batch = Math.min(pending, 0.1), steps = Math.max(1, Math.ceil(batch / (1 / 60))), step = batch / steps;
@@ -364,13 +404,16 @@ function animate() {
     }
   }
   skiff.update(t, p, player.yaw, tide.state.waterY, riding);
+  const v = vehicles.update(dt, elapsed);
+  if (v.pos) { player.setPosition(v.pos.x, v.pos.z); player.group.position.y = v.pos.y; }
+  vehicleRiding = v.riding;
   if (!sunLast || sunLast.distanceToSquared(p) > 36) {
     const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
     sun.target.position.set(sx, sy, sz); sun.target.updateMatrixWorld();
     sun.position.set(sx + sunDir.x * 220, sy + sunDir.y * 220, sz + sunDir.z * 220);
     sunLast = p.clone();
   }
-  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 60));
+  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 150));
   updateDusk(duskNow);
   fireflies.position.set(p.x, p.y, p.z);
   {
@@ -396,7 +439,7 @@ function animate() {
     const wind01 = Math.min(1, Math.max(0, (terrainHeight(p.x, p.z) - 10) / 18));
     audio.setAmbience(river01, wind01);
   }
-  landmarks.update(t); dressing.update(t); npcs.update(t, dt, camera); water.position.y = tide.state.waterY - 0.35;
+  landmarks.update(t); dressing.update(t); continent.update(t, p); npcs.update(t, dt, camera); water.position.y = tide.state.waterY - 0.35;
   updateWater(t, tide.state.level);
   water.material.opacity = 0.92 + Math.sin(t * 1.25) * 0.025;
   water.material.color.setHSL(0.52, 0.72, 0.10 + Math.sin(t * 1.1) * 0.02); // deeper teal-blue water base
@@ -409,7 +452,27 @@ function animate() {
   const newTargetKey = `${nextIndex}:${thenIndex}`;
   if (newTargetKey !== targetKey) { landmarks.setTargets(nextIndex, thenIndex); targetKey = newTargetKey; }
   hud.setActionPrompt(currentActionPrompt());
-  hud.update({ player: p, litCount: lit.filter(Boolean).length, litIds: lit.flatMap((value, index) => value ? [index] : []), nextIndex, thenIndex, duskRemaining, mode, elapsed, yaw: player.yaw, marker, tide: tide.state, riding, docks: skiff.docks });
+  hud.update({ 
+    player: p, 
+    litCount: lit.filter(Boolean).length, 
+    litIds: lit.flatMap((value, index) => value ? [index] : []), 
+    nextIndex, 
+    thenIndex, 
+    duskRemaining, 
+    mode, 
+    elapsed, 
+    yaw: player.yaw, 
+    marker, 
+    tide: tide.state, 
+    riding, 
+    docks: skiff.docks,
+    contractList: systems.list(),
+    activeContract: systems.active(),
+    contracts: systems.counts(),
+    district: continent.district,
+    discovered: continent.discovered.size,
+    coins
+  });
   if (graphicsBloomOn) composer.render(); else renderer.render(scene, camera);
 }
 function resize() {
@@ -472,10 +535,12 @@ window.__game = {
     return { player: [round(p.x), round(p.y), round(p.z)], camera: camera.position.toArray().map(round), lit: lit.filter(Boolean).length,
       litIds: lit.flatMap((value, index) => value ? [LANDMARKS[index].id] : []), next: ranked.length ? LANDMARKS[ranked[0]].id : null,
       then: ranked.length > 1 ? LANDMARKS[ranked[1]].id : null, dusk: round(duskRemaining), mode,
+      contracts: systems.counts(), shards: systems.counts().shards, district: continent.district, discovered: Array.from(continent.discovered),
       tide: { level: Math.round(tide.state.level * 100) / 100, flooded: tide.state.flooded, phase: tide.state.phase, secondsToFlood: Math.round(tide.state.secondsToFlood) },
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
       coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, floodSeconds: round(floodSeconds),
       dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt(),
+      vehicle: vehicles.state(),
       graphics: { mode: graphicsMode, effective: graphicsBloomOn ? 'high' : 'low', bloom: graphicsBloomOn, pixelRatio: graphicsPixelRatio, autoDropped: graphicsAutoDropped } };
   },
   giveCoins(n) { coins += Math.max(0, Math.floor(Number(n) || 0)); if (tradeOpen) trade.setCoins(coins); },
@@ -483,6 +548,8 @@ window.__game = {
   setTide(seconds) { tideOffset = Number(seconds) || 0; syncTide(); },
   setDusk(seconds) { duskRemaining = Math.max(0, Number(seconds) || 0); },
   setGraphics(mode) { applyGraphics(typeof mode === 'string' ? mode : 'auto'); },
+  contracts: systems.list,
+  deliverContract: () => interact(),
   teleport(x, z) { player.setPosition(x, z); player.snapCamera(camera); }
 };
 animate();

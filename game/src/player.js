@@ -152,7 +152,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
   const velocity = new THREE.Vector2(), target = new THREE.Vector2();
   let walkPhase = 0, yaw = 0;
   let jumpH = 0, jumpV = 0, grounded = true, floorY = group.position.y;
-  function setPosition(x, z) { group.position.x = clamp(x, -430, 430); group.position.z = clamp(z, -285, 285); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); jumpH = 0; jumpV = 0; grounded = true; floorY = group.position.y; }
+  function setPosition(x, z) { group.position.x = clamp(x, -735, 735); group.position.z = clamp(z, -535, 535); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); jumpH = 0; jumpV = 0; grounded = true; floorY = group.position.y; }
   function update(dt, keys, camera, env = {}) {
     const p = group.position, oldX = p.x, oldZ = p.z;
     const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
@@ -161,11 +161,11 @@ export function createPlayer(scene, colliders = [], assets = null) {
     const wet = terrainHeight(p.x, p.z) < 0.4 && routeDistance(p.x, p.z, LOW_CAUSEWAY_ROUTE) > 7 && routeDistance(p.x, p.z, HIGH_TERRACE_ROUTE) > 8 && !(Math.abs(p.x - 55) < 4 && Math.abs(p.z - 52) < 26);
     const inFloodCurrent = Boolean(env.flooded && !env.riding && Math.abs(p.x - 55) >= 5 && p.z >= riverZ(p.x) - 2 && p.z <= riverZ(p.x) + 32);
     const riding = Boolean(env.riding);
-    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 44 : 26) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
+    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 52 : 26) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
     target.set(nxInput * speed, nzInput * speed);
     velocity.lerp(target, 1 - Math.exp(-dt * (inputLen ? 7.5 : 12)));
-    let nx = clamp(p.x + velocity.x * dt, riding ? -260 : -430, riding ? 160 : 430);
-    let nz = clamp(p.z + velocity.y * dt + (inFloodCurrent ? 7 * dt : 0), -285, 285);
+    let nx = clamp(p.x + velocity.x * dt, riding ? -260 : -735, riding ? 160 : 735);
+    let nz = clamp(p.z + velocity.y * dt + (inFloodCurrent ? 7 * dt : 0), -535, 535);
     if (riding) {
       const center = riverZ(nx) + 18;
       nz = clamp(nz, center - 6, center + 6);
@@ -207,9 +207,9 @@ export function createPlayer(scene, colliders = [], assets = null) {
       leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
 
     }
-    const desired = new THREE.Vector3(p.x, floorY + 18.5, p.z + 48);
-    camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, floorY + 7 + jumpH * 0.35, p.z - 46);
+    const desired = new THREE.Vector3(p.x, floorY + 15, p.z + 37);
+    camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, floorY + 6, p.z - 34);
   }
   function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; if (mixer) setAction('idle'); }
-  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
+  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 15, group.position.z + 37); camera.lookAt(group.position.x, group.position.y + 6, group.position.z - 34); } };
 }
