@@ -2,7 +2,7 @@
 // pentatonic plucks, and event cues (bell / splash / win / lose) plus a mute button.
 
 const PLUCK_FREQS = [523.25, 587.33, 659.25, 783.99, 880];
-const BELL_PARTIALS = [[880, 0.16], [1318.5, 0.07], [1760, 0.03]];
+const BELL_PARTIALS = [[880, 0.06], [1318.5, 0.03], [1760, 0.01]];
 const WIN_NOTES = [659.25, 783.99, 1046.5];
 
 export function createAudio() {
@@ -50,8 +50,12 @@ export function createAudio() {
     if (!AudioContextClass) return;
     ctx = new AudioContextClass();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
-    master.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.ratio.value = 6;
+    master.gain.value = muted ? 0 : 0.8;
+    master.connect(comp);
+    comp.connect(ctx.destination);
     // River: looped white noise -> lowpass 420 Hz -> gain 0
     riverGain = ctx.createGain(); riverGain.gain.value = 0;
     const riverFilter = ctx.createBiquadFilter();
@@ -75,8 +79,8 @@ export function createAudio() {
     if (!ctx || !master) return;
     const clamp01 = v => Math.min(1, Math.max(0, Number(v) || 0));
     const now = ctx.currentTime;
-    riverGain.gain.setTargetAtTime(0.10 * clamp01(river01), now, 0.5);
-    windGain.gain.setTargetAtTime(0.05 * clamp01(wind01), now, 0.7);
+    riverGain.gain.setTargetAtTime(0.08 * clamp01(river01), now, 0.5);
+    windGain.gain.setTargetAtTime(0.04 * clamp01(wind01), now, 0.7);
   }
 
   function bell() {
@@ -101,7 +105,7 @@ export function createAudio() {
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass'; filter.frequency.value = 750;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
     source.connect(filter); filter.connect(gain); gain.connect(master);
     source.start(now); source.stop(now + 0.4);
@@ -116,7 +120,7 @@ export function createAudio() {
       osc.type = 'sine'; osc.frequency.value = freq;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.12, start + 0.03);
+      gain.gain.linearRampToValueAtTime(0.08, start + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
       osc.connect(gain); gain.connect(master);
       osc.start(start); osc.stop(start + 1);
@@ -131,7 +135,7 @@ export function createAudio() {
     osc.frequency.setValueAtTime(196, now);
     osc.frequency.exponentialRampToValueAtTime(147, now + 1.2);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.setValueAtTime(0.08, now);
     gain.gain.linearRampToValueAtTime(0, now + 1.3);
     osc.connect(gain); gain.connect(master);
     osc.start(now); osc.stop(now + 1.4);
@@ -139,7 +143,7 @@ export function createAudio() {
 
   function toggleMute() {
     muted = !muted;
-    if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.05);
+    if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : 0.8, ctx.currentTime, 0.05);
     button.textContent = muted ? '🔇 Muted' : '🔊 Sound';
     return muted;
   }

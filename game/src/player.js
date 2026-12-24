@@ -94,8 +94,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
     part(leg, new THREE.CylinderGeometry(0.24, 0.27, 1.05, 9), dark, [0, -0.05, 0], [1, 1, 1]);
     part(leg, boxGeo, brown, [0, -0.48, -0.18], [0.58, 0.34, 0.9]);
   }
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.8, 24), new THREE.MeshBasicMaterial({ color: 0x152321, transparent: true, opacity: 0.28, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.035; shadow.scale.set(1, 0.66, 1); group.add(shadow);
+
   const footMarker = new THREE.Group(); footMarker.position.y = 0.055; group.add(footMarker);
   const markerMat = new THREE.MeshBasicMaterial({ color: 0xffd78e, toneMapped: false });
   const footRing = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.055, 6, 32), markerMat);
@@ -206,11 +205,11 @@ export function createPlayer(scene, colliders = [], assets = null) {
       sway.position.y = 4.28 + bob; sway.rotation.z = Math.sin(walkPhase) * 0.04 * moving;
       legs.forEach((leg, i) => { leg.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.75 * moving; });
       leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
-      shadow.material.opacity = 0.28 - Math.min(0.07, Math.abs(bob) * 0.4);
+
     }
     const desired = new THREE.Vector3(p.x, floorY + 18.5, p.z + 48);
     camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, floorY + 7 + jumpH * 0.35, p.z - 46);
   }
-  function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; shadow.material.opacity = 0.28; if (mixer) setAction('idle'); }
+  function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; if (mixer) setAction('idle'); }
   return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
 }

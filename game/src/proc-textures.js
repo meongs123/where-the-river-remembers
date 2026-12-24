@@ -149,10 +149,10 @@ export function flagstone() {
       const cx = (p0.x + p1.x + p2.x + p3.x) / 4;
       const cy = (p0.y + p1.y + p2.y + p3.y) / 4;
 
-      const baseVal = 120 + Math.floor(rng() * 60);
-      const rCol = baseVal + Math.floor((rng() - 0.5) * 20);
-      const gCol = baseVal + Math.floor((rng() - 0.5) * 20);
-      const bCol = baseVal - 10 + Math.floor((rng() - 0.5) * 20);
+      const baseVal = 140 + Math.floor(rng() * 50);
+      const rCol = baseVal + 30 + Math.floor((rng() - 0.5) * 20);
+      const gCol = baseVal + 20 + Math.floor((rng() - 0.5) * 20);
+      const bCol = baseVal - 20 + Math.floor((rng() - 0.5) * 20);
 
       ctx.save();
       hCtx.save();
@@ -195,10 +195,10 @@ export function flagstone() {
   }
 
   // Gap darkening in height map
-  ctx.strokeStyle = '#111';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 9;
   hCtx.strokeStyle = '#000';
-  hCtx.lineWidth = 6;
+  hCtx.lineWidth = 9;
   for (let ry = 0; ry <= rows; ry++) {
     ctx.beginPath(); hCtx.beginPath();
     ctx.moveTo(points[ry][0].x, points[ry][0].y);

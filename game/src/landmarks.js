@@ -302,7 +302,7 @@ function buildMarketModel(g, assets) {
   placeModel(assets, 'fantasy/hedge', g, { x: 24, z: 16, height: 1.6, ry: -0.2 });
   // Cobble plaza under the stalls
   {
-    const side = 30, cz = 0;
+    const side = 44, cz = 8;
     const geo = new THREE.PlaneGeometry(side, side, 24, 24);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -313,18 +313,23 @@ function buildMarketModel(g, assets) {
     pos.needsUpdate = true;
     const fs = flagstone();
     const plazaMap = fs.map.clone(), plazaNormal = fs.normalMap.clone(), plazaRough = fs.roughnessMap.clone();
-    for (const m of [plazaMap, plazaNormal, plazaRough]) { m.repeat.set(4.5, 4.5); m.needsUpdate = true; }
+    for (const m of [plazaMap, plazaNormal, plazaRough]) { m.repeat.set(1.3, 1.3); m.needsUpdate = true; }
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const ctx = c.getContext('2d');
     const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
     grad.addColorStop(0, 'rgb(255,255,255)');
-    grad.addColorStop(1, 'rgb(0,0,0)');
+    grad.addColorStop(0.35, 'rgb(255,255,255)');
+    grad.addColorStop(0.85, 'rgb(0,0,0)');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
     const plazaMat = new THREE.MeshStandardMaterial({
       map: plazaMap,
+      emissive: 0x8a764f,
+      emissiveIntensity: 0.38,
+      emissiveMap: plazaMap,
       normalMap: plazaNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
       roughnessMap: plazaRough,
-      color: 0xe8dcc4,
+      color: 0xe8d8b8,
       roughness: 1,
       alphaMap: new THREE.CanvasTexture(c),
       transparent: true,
@@ -366,7 +371,7 @@ const TREE_KEYS = ['nature/tree_oak', 'nature/tree_default', 'nature/tree_tall',
 function buildTree(scene, x, z, r, h, autumn, rand, assets) {
   if (assets) {
     const key = TREE_KEYS[Math.floor(rand() * TREE_KEYS.length)];
-    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0x7fae72 : undefined);
+    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0x86b779 : undefined);
     if (assets.models.has(key)) {
       registerModel(key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint });
       return; // trees cast shadows; InstancedMesh keeps castShadow via the batch defaults

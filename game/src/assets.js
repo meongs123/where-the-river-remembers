@@ -103,6 +103,12 @@ export function placeModel(assets, key, parent, opts = {}) {
   const materialMap = new Map();
   const fixedMaterials = new Set();
   clone.traverse(object => {
+    if (object.name.includes('%ignore')) {
+      object.visible = false;
+      object.castShadow = false;
+      object.receiveShadow = false;
+      return;
+    }
     if (!object.isMesh) return;
     object.castShadow = opts.shadow !== false;
     object.receiveShadow = opts.shadow !== false;
@@ -163,7 +169,7 @@ function bakeModel(assets, key) {
   // it generic - one InstancedMesh per material. Attribute sets that disagree split too.
   const groups = new Map();
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.name.includes('%ignore')) return;
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld); // node transform baked in; root's own matrix included, matching box space
     const sig = Object.keys(g.attributes).sort().join(',') + '|' + o.material.uuid;

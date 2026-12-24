@@ -6,7 +6,7 @@ export function createTrade(handlers) {
   panel.style.cssText = [
     'position:fixed', 'left:50%', 'top:50%', 'transform:translate(-50%,-50%)',
     'z-index:25', 'display:none', 'min-width:320px', 'max-width:430px',
-    'background:#182c2e', 'border:3px solid #c9a24d', 'border-radius:6px',
+    'background:rgba(24,44,46,0.92)', 'border:3px solid #c9a24d', 'border-radius:6px',
     'font-family:Georgia,serif', 'color:#f2e5c8', 'padding:20px 22px',
     'box-shadow:0 12px 44px rgba(0,0,0,0.55)',
   ].join(';');

@@ -171,7 +171,12 @@ scene.add(stars);
 let assets = { models: new Map(), loaded: 0, failed: ['all'] };
 try {
   const loadingText = document.getElementById('loading-text');
-  assets = await loadAssets((done, total) => { loadingText.textContent = `Loading the valley… ${done}/${total}`; });
+  const loadingFill = document.getElementById('progress-fill');
+  assets = await loadAssets((done, total) => {
+    const p = Math.round((done / total) * 100);
+    loadingText.textContent = `Loading the valley… ${p}%`;
+    if (loadingFill) loadingFill.style.width = `${p}%`;
+  });
 } catch (error) { console.warn('Asset loading failed, starting with placeholder set:', error); }
 const loadingOverlay = document.getElementById('loading');
 if (loadingOverlay) loadingOverlay.classList.add('hidden');
@@ -192,7 +197,7 @@ const trade = createTrade({
 });
 function closeTrade() { tradeOpen = false; trade.close(); }
 function nearMira() { const p = player.position; return Math.hypot(p.x - 211, p.z - 82) <= 16 && !riding; }
-let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 90;
+let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 60;
 let coins = 0, boostUntil = 0, tradeOpen = false, floodSeconds = 0, skiffRides = 0;
 const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
@@ -237,7 +242,7 @@ function finish(nextMode) {
   if (mode !== 'playing') return;
   mode = nextMode;
   if (mode === 'won') {
-    const rank = duskRemaining >= 35 ? 'S' : duskRemaining >= 20 ? 'A' : duskRemaining >= 8 ? 'B' : 'C';
+    const rank = duskRemaining >= 22 ? 'S' : duskRemaining >= 12 ? 'A' : duskRemaining >= 5 ? 'B' : 'C';
     let best = elapsed;
     try {
       const stored = Number(localStorage.getItem('wtr-best-seconds'));
@@ -277,8 +282,8 @@ function interact() {
   coins += 1;
   audio.bell();
   const finalLantern = lit.every(Boolean);
-  hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +12s · +1 koin', '#ffe3b2');
-  if (!finalLantern) duskRemaining += 12;
+  hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +8s · +1 koin', '#ffe3b2');
+  if (!finalLantern) duskRemaining += 8;
   if (finalLantern) finish('won');
 }
 function currentActionPrompt() {
@@ -293,7 +298,7 @@ function currentActionPrompt() {
   return nearby ? 'Light Lantern' : null;
 }
 function restart() {
-  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 90; elapsed = 0; tideOffset = 0;
+  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 60; elapsed = 0; tideOffset = 0;
   coins = 0; boostUntil = 0; floodSeconds = 0; skiffRides = 0; closeTrade();
   lastDuskT = -1; ambienceAccumulator = 0;
   landmarks.reset(); player.reset(SPAWN.x, SPAWN.z); skiff.reset(tide.state.waterY); player.snapCamera(camera); clearMarker();
@@ -360,7 +365,7 @@ function animate() {
     sun.position.set(sx + sunDir.x * 220, sy + sunDir.y * 220, sz + sunDir.z * 220);
     sunLast = p.clone();
   }
-  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 90));
+  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 60));
   updateDusk(duskNow);
   fireflies.position.set(p.x, p.y, p.z);
   {
@@ -388,8 +393,8 @@ function animate() {
   }
   landmarks.update(t); dressing.update(t); npcs.update(t, dt, camera); water.position.y = tide.state.waterY - 0.35;
   updateWater(t, tide.state.level);
-  water.material.opacity = 0.70 + Math.sin(t * 1.25) * 0.035;
-  water.material.color.setHSL(0.50 + Math.sin(t * 0.42) * 0.008, 0.62, 0.34 + Math.sin(t * 1.1) * 0.03); // teal water base, warm glints from the shader
+  water.material.opacity = 0.92 + Math.sin(t * 1.25) * 0.025;
+  water.material.color.setHSL(0.52, 0.72, 0.10 + Math.sin(t * 1.1) * 0.02); // deeper teal-blue water base
   updateGrassWind(t);
   // With bloom on, raise the flicker floor so lantern flames / beacon orbs stay above the 0.85
   // luminance threshold; without bloom keep the original 1.45 ± 0.3 so the non-bloom look is unchanged.

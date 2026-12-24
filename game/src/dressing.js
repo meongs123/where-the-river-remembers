@@ -234,11 +234,12 @@ export function createDressing(scene, terrainHeight) {
   });
 
 
-  // 6. Sky gondola
   const gondolaGroup = new THREE.Group();
-  const hullGeom = createLathe([[1.2, 0], [0.8, 1], [0.5, 3]], 12);
-  hullGeom.scale(1, 0.75, 2.6);
-  const hull = new THREE.Mesh(hullGeom, barkMat);
+  gondolaGroup.scale.set(2.5, 2.5, 2.5);
+  const hullGeom = new THREE.SphereGeometry(1.6, 18, 12);
+  hullGeom.scale(1, 0.6, 2.4);
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0xa86438, roughness: 0.75 });
+  const hull = new THREE.Mesh(hullGeom, hullMat);
   hull.castShadow = true;
   gondolaGroup.add(hull);
 
@@ -250,21 +251,21 @@ export function createDressing(scene, terrainHeight) {
   ring2.rotation.x = Math.PI / 2; ring2.position.z = -1;
   gondolaGroup.add(ring1, ring2);
 
-  const canopy = new THREE.Mesh(new THREE.ConeGeometry(2, 1.2, 4), terracottaMat);
-  canopy.position.y = 2.5;
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.2, 4), terracottaMat);
+  canopy.position.y = 2.1;
   gondolaGroup.add(canopy);
 
   // Crystal cluster under hull (5 octahedrons teal)
   for (let i = 0; i < 5; i++) {
     const cg = new THREE.Mesh(crystalGeom, crystalTealMat);
-    cg.scale.set(0.5, 0.5, 0.5);
-    cg.position.set((i - 2) * 0.4, -0.6, (i % 2) * 0.4 - 0.2);
+    cg.scale.set(0.9, 0.9, 0.9);
+    cg.position.set((i - 2) * 0.4, -1.15, (i % 2) * 0.4 - 0.2);
     gondolaGroup.add(cg);
   }
 
   // Translucent amber energy sails
   const sailGeom = new THREE.PlaneGeometry(3, 2);
-  const sailMat = new THREE.MeshBasicMaterial({ color: 0xffa63c, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+  const sailMat = new THREE.MeshBasicMaterial({ color: 0xffa63c, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
   const sailL = new THREE.Mesh(sailGeom, sailMat);
   sailL.position.set(1.5, 1.2, 0); sailL.rotation.y = Math.PI / 2;
   const sailR = new THREE.Mesh(sailGeom, sailMat);
@@ -399,18 +400,18 @@ export function createDressing(scene, terrainHeight) {
         pos.needsUpdate = true;
       });
 
-      // 2. Sky gondola movement (center (0,64,0) radius 150 period 95s)
-      const omega = (2 * Math.PI) / 95;
-      const angle = t * omega;
-      const gx = Math.cos(angle) * 150;
-      const gz = 64 + Math.sin(angle) * 150;
-      const gy = 64 + Math.sin(t * 0.5) * 4;
+      // 2. Sky gondola movement (elliptical path)
+      const omega = (2 * Math.PI) / 56;
+      const angle = (t + 10) * omega;
+      const gx = 70 + Math.cos(angle) * 150;
+      const gz = 66 + Math.sin(angle) * 34;
+      const gy = 36 + Math.sin(t * 0.5) * 3;
       gondolaGroup.position.set(gx, gy, gz);
 
       // Heading tangent & bank roll
       const nextAngle = angle + 0.01;
-      const nextX = Math.cos(nextAngle) * 150;
-      const nextZ = 64 + Math.sin(nextAngle) * 150;
+      const nextX = 70 + Math.cos(nextAngle) * 150;
+      const nextZ = 58 + Math.sin(nextAngle) * 42;
       gondolaGroup.lookAt(nextX, gy, nextZ);
       gondolaGroup.rotation.z = Math.sin(t * 1.5) * 0.15; // bank roll
 

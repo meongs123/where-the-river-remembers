@@ -175,67 +175,90 @@ export function buildWater(scene) {
     const x = WORLD_BOUNDS.minX + (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * i / 180;
     points.push({ x, z: riverZ(x) });
   }
-  const geo = ribbonGeometry(points, 48, 0);
-  // Ribbon terrain-following height is replaced with a level surface just above the buried riverbed.
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, 0.42);
-  p.needsUpdate = true; geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x30a69f, roughness: 0.38, metalness: 0, transparent: true, opacity: 0.96, side: THREE.DoubleSide }); // HSL(0.49, 0.55, 0.42) teal; main.js deepens it per-frame
-  // Grazing-angle warm tint + flood deepening. Fresnel is computed per-vertex (the water is a
-  // flat ribbon) and passed as a varying, then mixed into diffuseColor at the color_fragment
-  // point. No writes to the emission chain: this three build's physical fragment declares
-  // totalEmissiveRadiance (not totalEmission), so the old injection failed to compile and the
-  // water rendered as a grey sheet. Fog & lights stay standard.
+  const offsets = [-24, -16, -8, 0, 8, 16, 24];
+  const verts = [], uvs = [], indices = [], alphas = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i], before = points[Math.max(0, i - 1)], after = points[Math.min(points.length - 1, i + 1)];
+    const dx = after.x - before.x, dz = after.z - before.z, len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len, nz = dx / len;
+    for (const offset of offsets) {
+      const x = p.x + nx * offset, z = p.z + nz * offset;
+      const h = terrainHeight(x, z);
+      verts.push(x, 0.42, z); uvs.push(i / (points.length - 1), offset / 48 + 0.5);
+      const a = clamp((1.6 - h) / 1.8, 0, 1);
+      alphas.push(a * a * (3 - 2 * a));
+    }
+  }
+  for (let i = 0; i < points.length - 1; i++) {
+    for (let j = 0; j < offsets.length - 1; j++) {
+      const a = i * offsets.length + j, b = a + 1, c = a + offsets.length, d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alphas, 1));
+  geo.setIndex(indices); geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({ color: 0x30a69f, roughness: 0.42, metalness: 0, transparent: true, opacity: 0.96, side: THREE.DoubleSide });
   const uFlood = { value: 0 };
+  mat.customProgramCacheKey = () => 'water';
   mat.onBeforeCompile = shader => {
     shader.uniforms.uFlood = uFlood;
-    shader.vertexShader = 'varying float vWaterFres;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'attribute float aAlpha;\nvarying float vWaterAlpha;\nvarying float vWaterFres;\nvarying vec2 vWaterUv;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vWaterAlpha = aAlpha;');
+    shader.vertexShader = shader.vertexShader.replace(
       'vViewPosition = - mvPosition.xyz;',
       `vViewPosition = - mvPosition.xyz;
-	vWaterFres = pow(1.0 - saturate(dot(normalize(vNormal), normalize(-vViewPosition))), 4.0);`);
-    shader.fragmentShader = 'uniform float uFlood;\nvarying float vWaterFres;\n' + shader.fragmentShader.replace(
+	vWaterFres = pow(1.0 - saturate(dot(normalize(vNormal), normalize(-vViewPosition))), 4.0);
+	vWaterUv = uv;`);
+    shader.fragmentShader = 'uniform float uFlood;\nvarying float vWaterAlpha;\nvarying float vWaterFres;\nvarying vec2 vWaterUv;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.45, 0.78, 0.76), uFlood); // flood deepening
-	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.12 * mix(1.0, 0.45, uFlood); // warm glints at grazing view angles (reduced: base surface reads teal, not grey)`);
+	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.45, 0.78, 0.76), uFlood);
+	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.05 * mix(1.0, 0.45, uFlood);
+	diffuseColor.a *= vWaterAlpha * smoothstep(0.0, 0.22, vWaterUv.y) * smoothstep(1.0, 0.78, vWaterUv.y);`);
   };
   const water = new THREE.Mesh(geo, mat); water.receiveShadow = true; scene.add(water);
-  // Two subtle streak layers just above the base surface, opposite drift directions.
+  
   const layers = [];
   const addStreakLayer = (draw, repeatX, color, opacity, y) => {
     const tex = makeCanvasTexture(draw);
     tex.repeat.set(repeatX, 1);
     const m = new THREE.MeshStandardMaterial({ color, alphaMap: tex, transparent: true, opacity, depthWrite: false, roughness: 0.12, metalness: 0, side: THREE.DoubleSide });
+    m.customProgramCacheKey = () => 'water-streak-' + color;
+    m.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float aAlpha;\nvarying float vWaterAlpha;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterAlpha = aAlpha;');
+      shader.fragmentShader = 'varying float vWaterAlpha;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= vWaterAlpha;');
+    };
     const mesh = new THREE.Mesh(geo.clone(), m);
-    mesh.position.y = y; mesh.renderOrder = 2; water.add(mesh); // rides the tide height with the base mesh
+    mesh.position.y = y; mesh.renderOrder = 2; water.add(mesh);
     layers.push({ tex, m, base: new THREE.Color(color) });
   };
-  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0xe6fbf6, 0.10, 0.02);
-  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0x9fd8cf, 0.08, 0.045);
-  // Bright-cyan skiff lane ribbon, flat on the water surface.
+  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0x88c4b8, 0.03, 0.02);
+  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0x77b0a8, 0.025, 0.045);
+  
   const lanePoints = [];
   for (let x = -260; x <= 160; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
   const laneGeo = ribbonGeometry(lanePoints, 7, 0);
-  const lp = laneGeo.attributes.position;
-  for (let i = 0; i < lp.count; i++) lp.setY(i, 0.42);
-  lp.needsUpdate = true; laneGeo.computeVertexNormals();
   const lane = new THREE.Mesh(laneGeo, new THREE.MeshStandardMaterial({ color: 0x41e8ff, emissive: 0x0f6d80, emissiveIntensity: 0.5, roughness: 0.25, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
   lane.renderOrder = 1; scene.add(lane);
+  
   const texFoam = makeCanvasTexture(g => drawFoamSpeckles(g, 0xf01));
   texFoam.repeat.set(32, 1);
   const foamMats = [];
   for (const edge of [-1, 1]) {
-    const bankPoints = points.map(p => ({ x: p.x, z: p.z + edge * 24 }));
-    const foamMat = new THREE.MeshStandardMaterial({ color: 0xc8eee0, alphaMap: texFoam, roughness: 0.82, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+    const bankPoints = points.map(p => ({ x: p.x, z: p.z + edge * 17 }));
+    const foamMat = new THREE.MeshStandardMaterial({ color: 0xf0ede4, alphaMap: texFoam, roughness: 0.82, transparent: true, opacity: 0.20, side: THREE.DoubleSide });
     const foam = new THREE.Mesh(ribbonGeometry(bankPoints, 2.2, 0.22), foamMat);
     foam.renderOrder = 1; scene.add(foam); foamMats.push(foamMat);
   }
-  // One merged ribbon instead of 28 separate streak meshes: identical material, static.
   const sparkleGeos = [];
   for (let i = 0; i < 28; i++) {
     const x = -420 + i * 31, z = riverZ(x) + ((i % 3) - 1) * 7;
     sparkleGeos.push(ribbonGeometry([{ x, z }, { x: x + 7 + (i % 4) * 2, z: riverZ(x + 7) + ((i % 3) - 1) * 7 }], 0.9 + (i % 3) * 0.35, 0.48));
   }
-  const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.35, transparent: true, opacity: 0.5, roughness: 0.2, side: THREE.DoubleSide });
+  const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.15, transparent: true, opacity: 0.14, roughness: 0.2, side: THREE.DoubleSide });
   scene.add(new THREE.Mesh(mergeGeometries(sparkleGeos), sparkle));
   waterAnim = { uFlood, layers, texFoam, foamMats };
   return water;
@@ -250,7 +273,7 @@ export function updateWater(t, flood = 0) {
   layers[1].tex.offset.x = ((-t * 0.0115) % 1 + 1) % 1;         // fine streaks counter-drift
   texFoam.offset.x = (t * 0.014) % 1;                            // foam flows along the banks
   for (const layer of layers) layer.m.color.copy(layer.base).multiplyScalar(1 - 0.3 * flood);
-  foamMats.forEach((m, i) => { m.opacity = 0.36 + 0.10 * Math.sin(t * 1.35 + i * 1.9); });
+  foamMats.forEach((m, i) => { m.opacity = 0.17 + 0.06 * Math.sin(t * 1.35 + i * 1.9); });
 }
 
 function lanternPost(scene, x, z, scale = 1, assets = null) {
@@ -344,7 +367,7 @@ function scatterNature(scene, assets) {
     // Real-model scatter: same exclusion rules, far fewer draw calls.
     const rockKeys = ['nature/rock_largeA', 'nature/stone_largeA', 'pirate/rocks-a', 'pirate/rocks-b', 'pirate/rocks-c', 'fantasy/rock-large'];
     let placed = 0;
-    const put = (key, p) => { registerSceneModel(key, p); placed++; };
+    const put = (key, p) => { registerSceneModel(key, p, { tint: p.tint, shadow: p.shadow }); placed++; };
     const fieldExcluded = (x, z) =>
       Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112) ||
       routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26;
@@ -353,28 +376,28 @@ function scatterNature(scene, assets) {
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
       if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
-      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
-      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
+      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x96793f });
+      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
     }
     const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
     for (let i = 0; i < 90; i++) {
       const route = routes[i % routes.length], index = Math.floor(rand() * (route.length - 1)), a = route[index], b = route[index + 1], t = rand();
       const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, side = rand() < 0.5 ? -1 : 1, offset = side * (8 + rand() * 13);
       const x = a.x + dx * t + dz / len * offset, z = a.z + dz * t - dx / len * offset, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
+      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
       if (i % 3 === 0) put((i / 3) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
       if (i % 9 === 0) put('nature/mushroom_red', { x, y, z, height: 1.3, ry: rand() * Math.PI * 2 });
     }
     for (let i = 0; i < 46; i++) {
       const a = rand() * Math.PI * 2, r = 7 + rand() * 32, x = Math.cos(a) * r, z = 118 + Math.sin(a) * r, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
+      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
       if (i % 4 === 0) put((i / 4) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
-      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
+      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x96793f });
     }
     for (let i = 0; i < 90; i++) {
       const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
       if (z < -295 || z > 295) continue;
-      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0x35542c, shadow: false });
+      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0xa8894e, shadow: false });
     }
     for (let i = 0; i < 18; i++) {
       const x = -435 + rand() * 870, z = -285 + rand() * 570;
