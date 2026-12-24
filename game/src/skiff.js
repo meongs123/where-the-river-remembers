@@ -42,10 +42,26 @@ export function createSkiff(scene) {
   oar.rotation.z = Math.PI / 2; oar.rotation.x = -0.22;
   makeMesh(boat, new THREE.BoxGeometry(0.18, 0.09, 0.78), lightWood, 4.08, 0.5, 0.2).rotation.z = 0.12;
 
-  const ringGeo = new THREE.TorusGeometry(2.15, 0.16, 8, 32);
+  const ringGeo = new THREE.TorusGeometry(3.6, 0.22, 8, 32);
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 1.8, roughness: 0.3, transparent: true, depthWrite: false });
   const postMat = new THREE.MeshStandardMaterial({ color: 0x68452e, roughness: 0.8 });
   const signMat = new THREE.MeshStandardMaterial({ color: 0xd0aa70, roughness: 0.76 });
+  // One shared SKIFF label texture; each dock gets a sprite with a cloned material so opacities can differ.
+  const labelCanvas = document.createElement('canvas'); labelCanvas.width = 512; labelCanvas.height = 128;
+  const lctx = labelCanvas.getContext('2d');
+  lctx.clearRect(0, 0, 512, 128);
+  const plateR = 28;
+  lctx.beginPath();
+  lctx.moveTo(10 + plateR, 10); lctx.lineTo(502 - plateR, 10); lctx.arcTo(502, 10, 502, 10 + plateR, plateR);
+  lctx.lineTo(502, 118 - plateR); lctx.arcTo(502, 118, 502 - plateR, 118, plateR);
+  lctx.lineTo(10 + plateR, 118); lctx.arcTo(10, 118, 10, 118 - plateR, plateR);
+  lctx.lineTo(10, 10 + plateR); lctx.arcTo(10, 10, 10 + plateR, 10, plateR); lctx.closePath();
+  lctx.fillStyle = 'rgba(24,39,38,0.88)'; lctx.fill();
+  lctx.lineWidth = 6; lctx.strokeStyle = '#ffc16b'; lctx.stroke();
+  lctx.font = 'bold 72px Georgia'; lctx.fillStyle = '#ffe9bd'; lctx.textAlign = 'center'; lctx.textBaseline = 'middle';
+  lctx.fillText('SKIFF', 256, 66);
+  const labelTexture = new THREE.CanvasTexture(labelCanvas); labelTexture.colorSpace = THREE.SRGBColorSpace;
+
   const docks = dockSpecs.map((spec, index) => {
     const group = new THREE.Group();
     const landY = terrainHeight(spec.x, spec.z), deckY = spec.bank === 'south' ? 2.9 : landY + 0.38;
@@ -66,7 +82,9 @@ export function createSkiff(scene) {
     makeMesh(group, new THREE.CylinderGeometry(0.28, 0.22, 0.11, 8), postMat, 2.7, 2.34, 1.65);
     const glow = makeMesh(group, new THREE.OctahedronGeometry(0.28, 1), amber, 2.7, 2.62, 1.65); glow.userData.glow = true;
     const dockLight = new THREE.PointLight(0xffaa4d, 1.0, 18); dockLight.position.set(2.7, 2.65, 1.65); group.add(dockLight);
-    return { ...spec, index, landY, deckY, group, ring };
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture, transparent: true, depthWrite: false, opacity: 0.75 }));
+    label.position.set(0, 6.4, 0); label.scale.set(11, 2.75, 1); label.renderOrder = 6; group.add(label);
+    return { ...spec, index, landY, deckY, group, ring, label };
   });
 
   const buoyGeo = new THREE.CylinderGeometry(0.34, 0.48, 0.9, 9);
@@ -114,10 +132,19 @@ export function createSkiff(scene) {
     return nearest;
   }
   function update(t, playerPos, yaw, waterY, riding) {
+    let nearest = 0, nearestD = Infinity;
     docks.forEach((dock, i) => {
       dock.ring.material = ringMat;
       dock.ring.material.emissiveIntensity = 1.45 + (Math.sin(t * 3 + i) + 1) * 0.5;
-      dock.ring.scale.setScalar(1 + Math.sin(t * 2.4 + i) * 0.045);
+      dock.ring.scale.setScalar(1 + Math.sin(t * 2.6 + i) * 0.1);
+      const d = Math.hypot(playerPos.x - dock.x, playerPos.z - dock.z);
+      if (d < nearestD) { nearestD = d; nearest = i; }
+    });
+    const labelPulse = 1 + Math.sin(t * 3) * 0.05;
+    docks.forEach((dock, i) => {
+      const near = i === nearest;
+      dock.label.scale.set(near ? 13.5 * labelPulse : 9.5, near ? 3.4 * labelPulse : 2.4, 1);
+      dock.label.material.opacity = near ? 1 : 0.75;
     });
     buoys.forEach(b => { b.group.position.set(b.x, waterY + 0.38 + Math.sin(t * 2.2 + b.phase) * 0.12, b.z); });
     const dock = docks[targetDock];

@@ -18,11 +18,22 @@ function routeDistance(x, z, route) {
   }
   return best;
 }
+const smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 function floorHeight(x, z) {
   let y = terrainHeight(x, z);
-  if (routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 5.8) y = Math.max(y, 0.55) + 0.48;
-  if (routeDistance(x, z, HIGH_TERRACE_ROUTE) < 6.2) y = Math.max(y, terrainHeight(x, z) + 0.16);
-  if (Math.abs(x - 55) < 3.5 && Math.abs(z - 52) < 26) y = Math.max(y, 3.65);
+  const cd = routeDistance(x, z, LOW_CAUSEWAY_ROUTE);
+  const cf = smooth01((9.5 - cd) / 3.7);
+  if (cf > 0) {
+    const causewayY = Math.max(terrainHeight(x, z), 0.55) + 0.48;
+    y = Math.max(y, THREE.MathUtils.lerp(y, causewayY, cf));
+  }
+  const td = routeDistance(x, z, HIGH_TERRACE_ROUTE);
+  const tf = smooth01((9.8 - td) / 3.6);
+  y = Math.max(y, terrainHeight(x, z) + 0.16 * tf);
+  const bx = Math.max(Math.abs(x - 55) - 3.5, 0), bz = Math.max(Math.abs(z - 52) - 26, 0);
+  const bd = Math.hypot(bx, bz);
+  const bf = smooth01((7 - bd) / 7);
+  y = Math.max(y, THREE.MathUtils.lerp(y, 3.65, bf));
   return y;
 }
 
@@ -106,7 +117,7 @@ export function createPlayer(scene, colliders = []) {
     const wet = terrainHeight(p.x, p.z) < 0.4 && routeDistance(p.x, p.z, LOW_CAUSEWAY_ROUTE) > 7 && routeDistance(p.x, p.z, HIGH_TERRACE_ROUTE) > 8 && !(Math.abs(p.x - 55) < 4 && Math.abs(p.z - 52) < 26);
     const inFloodCurrent = Boolean(env.flooded && !env.riding && Math.abs(p.x - 55) >= 5 && p.z >= riverZ(p.x) - 2 && p.z <= riverZ(p.x) + 32);
     const riding = Boolean(env.riding);
-    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 44 : 26) * (wet && !inFloodCurrent ? 0.45 : 1) * (inFloodCurrent ? 0.18 : 1);
+    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 44 : 26) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
     target.set(nxInput * speed, nzInput * speed);
     velocity.lerp(target, 1 - Math.exp(-dt * (inputLen ? 7.5 : 12)));
     let nx = clamp(p.x + velocity.x * dt, riding ? -260 : -430, riding ? 160 : 430);
@@ -117,7 +128,15 @@ export function createPlayer(scene, colliders = []) {
     } else {
       for (const c of colliders) { const dx = nx - c.x, dz = nz - c.z, d = Math.hypot(dx, dz), min = c.r + 1.35; if (d < min) { const inv = d > 0.001 ? 1 / d : 0; nx = c.x + (d > 0.001 ? dx * inv : 1) * min; nz = c.z + (d > 0.001 ? dz * inv : 0) * min; } }
     }
-    p.x = nx; p.z = nz; p.y = riding ? env.waterY + 0.55 : floorHeight(p.x, p.z);
+    p.x = nx; p.z = nz;
+    if (riding) {
+      p.y = env.waterY + 0.55;
+    } else {
+      const targetY = floorHeight(p.x, p.z);
+      const maxStep = dt * 26;
+      if (Math.abs(targetY - p.y) > 6) p.y = targetY;
+      else p.y += clamp(targetY - p.y, -maxStep, maxStep);
+    }
     const actualSpeed = Math.hypot(velocity.x, velocity.y);
     if (inputLen > 0.02) { const desiredYaw = Math.atan2(-nxInput, -nzInput); let diff = ((desiredYaw - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += diff * (1 - Math.exp(-dt * 9)); }
     group.rotation.y = yaw;

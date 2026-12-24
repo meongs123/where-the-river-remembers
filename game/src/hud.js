@@ -9,8 +9,9 @@ export function createHud() {
   const task = byId('task-copy'), timerEl = byId('timer'), countEl = byId('lantern-count');
   const fill = byId('tide-fill'), tideLabel = byId('tide-label'), arrow = byId('marker-arrow'), canvas = byId('minimap'), ctx = canvas.getContext('2d');
   const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance');
+const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
   const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
-  let lastMap = 0, toastUntil = 0, popupTimer = 0;
+  let lastMap = 0, toastUntil = 0, popupTimer = 0, lastPrompt = null;
   function showToast(text, now = performance.now() / 1000) { toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2.4; }
   function popup(text, color = '#ffe3b2') {
     popupEl.textContent = text; popupEl.style.color = color;
@@ -22,6 +23,16 @@ export function createHud() {
   function resetTransient() {
     toast.classList.remove('visible'); popupEl.classList.remove('pop');
     clearTimeout(popupTimer); toastUntil = 0;
+    setActionPrompt(null);
+  }
+  function setActionPrompt(text) {
+    const key = typeof text === 'string' && text ? text : null;
+    if (key === lastPrompt) return;
+    lastPrompt = key;
+    if (key !== null) {
+      actionPromptText.textContent = key;
+      actionPrompt.classList.add('visible');
+    } else actionPrompt.classList.remove('visible');
   }
   function route(points, color, dash) {
     ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(mapX(p.x), mapY(p.z)) : ctx.moveTo(mapX(p.x), mapY(p.z)));
@@ -85,5 +96,5 @@ export function createHud() {
     if (now >= toastUntil) toast.classList.remove('visible');
     if (now - lastMap > 0.15) { drawMap(state, now); lastMap = now; }
   }
-  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, overlay };
+  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, setActionPrompt, overlay };
 }

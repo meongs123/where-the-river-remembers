@@ -34,6 +34,7 @@ buildRoutes(scene);
 const landmarks = buildLandmarks(scene), player = createPlayer(scene, colliders);
 const hud = createHud(), tide = createTide(scene), skiff = createSkiff(scene), npcs = createNpcs(scene), keys = Object.create(null);
 let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 90;
+const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
 let fpsWindowFrames = 0, fpsWindowSeconds = 0, previousTidePhase = tide.state.phase;
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(), glowing = [];
@@ -64,6 +65,8 @@ function onPointerDown(event) {
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
+  const skiffHits = raycaster.intersectObjects([skiff.group, ...skiff.docks.map(d => d.group)], true);
+  if (skiffHits.length && skiff.nearestDock(player.position, DOCK_RADIUS, riding) >= 0) { interact(); return; }
   const hits = raycaster.intersectObject(ground, false);
   if (hits.length) setMarker(hits[0].point.x, hits[0].point.z);
 }
@@ -77,28 +80,39 @@ function finish(nextMode) {
 function interact() {
   if (mode !== 'playing') return;
   const p = player.position;
-  const dockIndex = skiff.nearestDock(p, 10, riding);
+  const dockIndex = skiff.nearestDock(p, DOCK_RADIUS, riding);
   if (dockIndex >= 0) {
     const dock = skiff.docks[dockIndex];
     if (riding) {
-      riding = false; player.setPosition(dock.x, dock.z); skiff.disembarkAt(dockIndex, tide.state.waterY);
+      riding = false; const landZ = dock.z + (dock.bank === 'south' ? 11 : -11); player.setPosition(dock.x, landZ); skiff.disembarkAt(dockIndex, tide.state.waterY);
+      hud.showToast('Ashore · Press E at a SKIFF ring to board again', elapsed);
     } else {
       riding = true; skiff.setDock(dockIndex); player.setPosition(dock.boardX, dock.boardZ);
       player.position.y = tide.state.waterY + 0.55; skiff.boardAt(dockIndex, tide.state.waterY);
-      hud.showToast('SKIFF AWAY · E at a dock ring to step ashore', elapsed);
+      hud.showToast('SKIFF AWAY · Press E at a glowing SKIFF ring to step ashore', elapsed);
     }
     skiff.setRidingVisual(riding);
     return;
   }
-  if (riding) { hud.showToast('Find a glowing dock ring to step ashore', elapsed); return; }
+  if (riding) { hud.showToast('Sail to a glowing SKIFF ring, then press E to step ashore', elapsed); return; }
   const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
     .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
-  if (!nearby) { hud.showToast('Find an unlit beacon', elapsed); return; }
+  if (!nearby) { hud.showToast('Press E at a glowing SKIFF ring to board, or at an unlit beacon to light it', elapsed); return; }
   lit[nearby.index] = true; landmarks.setCompleted(nearby.index);
   const finalLantern = lit.every(Boolean);
   hud.popup('LANTERN LIT +12s', '#ffe3b2');
   if (!finalLantern) duskRemaining += 12;
   if (finalLantern) finish('won');
+}
+function currentActionPrompt() {
+  if (mode !== 'playing') return null;
+  const p = player.position;
+  const dockIndex = skiff.nearestDock(p, DOCK_RADIUS, riding);
+  if (dockIndex >= 0) return riding ? 'Step Ashore' : 'Board Skiff';
+  if (riding) return null;
+  const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
+    .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
+  return nearby ? 'Light Lantern' : null;
 }
 function restart() {
   mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 90; elapsed = 0; tideOffset = 0;
@@ -112,7 +126,7 @@ window.addEventListener('keydown', event => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();
   if (event.code === 'KeyR') { restart(); return; }
   if (mode !== 'playing') return;
-  if (!keys[event.code] && event.code === 'KeyE') interact();
+  if (!keys[event.code] && (event.code === 'KeyE' || event.code === 'KeyF')) interact();
   keys[event.code] = true;
 });
 window.addEventListener('keyup', event => { keys[event.code] = false; });
@@ -153,6 +167,7 @@ function animate() {
   const ranked = rankedUnlit(), nextIndex = ranked[0] ?? -1, thenIndex = ranked[1] ?? -1;
   const newTargetKey = `${nextIndex}:${thenIndex}`;
   if (newTargetKey !== targetKey) { landmarks.setTargets(nextIndex, thenIndex); targetKey = newTargetKey; }
+  hud.setActionPrompt(currentActionPrompt());
   hud.update({ player: p, litCount: lit.filter(Boolean).length, litIds: lit.flatMap((value, index) => value ? [index] : []), nextIndex, thenIndex, duskRemaining, mode, elapsed, yaw: player.yaw, marker, tide: tide.state, riding, docks: skiff.docks });
   renderer.render(scene, camera);
 }
@@ -170,7 +185,7 @@ window.__game = {
       then: ranked.length > 1 ? LANDMARKS[ranked[1]].id : null, dusk: round(duskRemaining), mode,
       tide: { level: Math.round(tide.state.level * 100) / 100, flooded: tide.state.flooded, phase: tide.state.phase, secondsToFlood: Math.round(tide.state.secondsToFlood) },
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
-      dock: skiff.nearestDock(p, 10, riding) };
+      dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt() };
   },
   setElapsed(seconds) { elapsed = Math.max(0, Number(seconds) || 0); syncTide(); },
   setTide(seconds) { tideOffset = Number(seconds) || 0; syncTide(); },
