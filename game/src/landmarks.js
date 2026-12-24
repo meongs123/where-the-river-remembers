@@ -1,0 +1,282 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
+import { terrainHeight } from './terrain.js';
+
+export const colliders = [];
+const mats = {};
+function mat(name, color, roughness = 0.82, extra = {}) {
+  if (!mats[name]) mats[name] = new THREE.MeshStandardMaterial({ color, roughness, ...extra });
+  return mats[name];
+}
+const stone = mat('stone', 0x9c9588), pale = mat('pale', 0xd2c7ae), shadowStone = mat('shadowStone', 0x514c50);
+const wood = mat('wood', 0x684832), lightWood = mat('lightWood', 0xb08a5c), roof = mat('roof', 0x9b503c);
+const cream = mat('cream', 0xd8c49a), brass = mat('brass', 0xb98446, 0.38, { metalness: 0.62 });
+const windowMat = mat('windows', 0xffbd62, 0.3, { emissive: 0xff8a30, emissiveIntensity: 1.65 });
+const glowMats = [];
+const unitBox = new THREE.BoxGeometry(1, 1, 1), unitSphere = new THREE.SphereGeometry(1, 12, 9);
+const geoCache = new Map();
+function cachedGeometry(key, create) { if (!geoCache.has(key)) geoCache.set(key, create()); return geoCache.get(key); }
+function mesh(parent, geo, material, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) {
+  const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.y = ry;
+  o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
+}
+function box(parent, material, x, y, z, sx, sy, sz, ry = 0) { return mesh(parent, unitBox, material, x, y, z, sx, sy, sz, ry); }
+function cyl(parent, material, x, y, z, rt, rb, h, sides = 12, ry = 0) { const key = `c:${rt}:${rb}:${h}:${sides}`; return mesh(parent, cachedGeometry(key, () => new THREE.CylinderGeometry(rt, rb, h, sides)), material, x, y, z, 1, 1, 1, ry); }
+function cone(parent, material, x, y, z, r, h, sides = 10, ry = 0) { const key = `n:${r}:${h}:${sides}`; return mesh(parent, cachedGeometry(key, () => new THREE.ConeGeometry(r, h, sides)), material, x, y, z, 1, 1, 1, ry); }
+function glow(parent, color, x, y, z, radius = 1.15, height = 13) {
+  const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beam = mesh(parent, new THREE.CylinderGeometry(radius * 0.42, radius * 0.68, height, 8, 1, true), material, x, y + height / 2, z);
+  beam.userData.beacon = true; beam.renderOrder = 4;
+  const orb = mesh(parent, new THREE.IcosahedronGeometry(1.55, 1), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.8, roughness: 0.22 }), x, y + height + 1.8, z);
+  orb.userData.glow = true;
+  const light = new THREE.PointLight(color, 2.1, 54, 2); light.position.set(x, y + height + 1.8, z); parent.add(light);
+  return beam;
+}
+function lantern(parent, x, y, z, s = 1) {
+  cyl(parent, brass, x, y + 0.55 * s, z, 0.07 * s, 0.1 * s, 1.1 * s, 7);
+  const l = mesh(parent, cachedGeometry(`lantern:${s}`, () => new THREE.OctahedronGeometry(0.34 * s, 1)), windowMat, x, y + 1.3 * s, z);
+  l.userData.lantern = true; glowMats.push(l);
+}
+function baseGroup(scene, landmark, height, verticalScale = 1) {
+  const y = terrainHeight(landmark.x, landmark.z), g = new THREE.Group(); g.position.set(landmark.x, y, landmark.z); g.scale.y = verticalScale; scene.add(g);
+  glow(g, landmark.color, 0, 2, 0, 1.15, 13);
+  return g;
+}
+function buildTower(g) {
+  cyl(g, stone, 0, 12, 0, 8.4, 12, 24, 12); cyl(g, pale, 0, 24.5, 0, 7.7, 8.4, 1.3, 12);
+  cyl(g, shadowStone, 0, 32, 0, 7.1, 7.6, 14, 12);
+  // Four deep, arched belfry openings, framed by pale stone piers.
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, x = Math.sin(a) * 6.9, z = Math.cos(a) * 6.9;
+    box(g, shadowStone, x, 32.7, z, 2.8, 9.2, 0.75, a);
+    box(g, pale, x - Math.cos(a) * 1.5, 33, z + Math.sin(a) * 1.5, 0.42, 10, 0.8, a);
+    box(g, pale, x + Math.cos(a) * 1.5, 33, z - Math.sin(a) * 1.5, 0.42, 10, 0.8, a);
+  }
+  cyl(g, pale, 0, 40, 0, 8, 7.1, 1.5, 12); cyl(g, roof, 0, 49, 0, 0.3, 7.4, 17, 12);
+  // Hanging golden bell with stacked body, shoulder and clapper.
+  cyl(g, brass, 0, 34, 0, 2.25, 1.7, 1.1, 12); cone(g, brass, 0, 30.9, 0, 2.5, 5.2, 12);
+  cyl(g, brass, 0, 28.2, 0, 2.8, 2.1, 0.7, 12); cyl(g, wood, 0, 37, 0, 0.3, 0.3, 2.2, 8);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; const f = box(g, pale, Math.sin(a) * 8.5, 12, Math.cos(a) * 8.5, 2.4, 20, 2.1, a); f.rotation.z = (i % 2 ? -1 : 1) * 0.08; }
+  // Broken wall and stone approach steps.
+  box(g, stone, -12, 5, 2, 8, 9, 1.4, -0.2); box(g, pale, -12, 10, 2, 8.3, 0.8, 1.8, -0.2);
+  for (let i = 0; i < 6; i++) box(g, pale, 14 + i * 2.2, 0.35 + i * 0.28, 0, 3, 0.7, 7, -0.14);
+  lantern(g, -13, 0, 8, 1.1); lantern(g, 12, 0, 9, 1.1);
+}
+function buildWindmill(g, updates) {
+  cyl(g, cream, 0, 15, 0, 6.4, 9, 30, 12); cyl(g, pale, 0, 30, 0, 7.2, 6.3, 1.4, 12);
+  cone(g, mat('thatch', 0x9b7650), 0, 38, 0, 8.4, 15, 12); cyl(g, wood, 0, 31.8, 0, 8.1, 8.1, 0.65, 16);
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI * 2 / 12; cyl(g, wood, Math.sin(a) * 7.5, 33, Math.cos(a) * 7.5, 0.12, 0.12, 2.1, 6, a); }
+  box(g, wood, 0, 4, 6, 2.3, 8, 0.35); box(g, shadowStone, 0, 5, 6.25, 1, 5.5, 0.12);
+  for (const [x, y] of [[-3, 13], [3, 21]]) box(g, windowMat, x, y, 5.4, 1.3, 2, 0.24);
+  const pivot = new THREE.Group(); pivot.position.set(0, 28, 8); g.add(pivot); cyl(pivot, brass, 0, 0, 0, 1, 1, 1.2, 10);
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Group(); arm.rotation.z = i * Math.PI / 2; pivot.add(arm);
+    box(arm, lightWood, 0, 9, 0, 1.15, 19, 0.8);
+    box(arm, wood, -2.2, 9, 0, 0.35, 17, 0.5); box(arm, wood, 2.2, 9, 0, 0.35, 17, 0.5);
+    for (let j = 1; j <= 5; j++) box(arm, pale, 0, j * 3, 0, 4.8, 0.38, 0.48);
+  }
+  updates.push(t => { pivot.rotation.z = t * 0.22; });
+  // Two terrace cottages, planted on raised little ledges.
+  for (const [x, z, sc] of [[-19, 3, 0.82], [19, -4, 0.72]]) {
+    box(g, stone, x, 2.5 * sc, z, 14 * sc, 5 * sc, 11 * sc);
+    box(g, cream, x, 6 * sc, z, 13 * sc, 7 * sc, 10 * sc);
+    box(g, roof, x, 10.3 * sc, z, 16 * sc, 1.3 * sc, 12 * sc, 0.28);
+    box(g, roof, x, 10.3 * sc, z, 16 * sc, 1.3 * sc, 12 * sc, -0.28);
+    box(g, windowMat, x - 3 * sc, 6 * sc, z + 5.1 * sc, 1.4 * sc, 1.8 * sc, 0.2);
+  }
+  for (let i = 0; i < 7; i++) box(g, stone, -30 + i * 10, 1.3, 22, 10, 2.6 + (i % 2), 2.2);
+}
+function buildObservatory(g) {
+  cyl(g, stone, 0, 1.6, 0, 18, 19, 3.2, 20); cyl(g, shadowStone, 0, 8, 0, 14, 16, 16, 20); cyl(g, pale, 0, 16.5, 0, 16.6, 14, 1.2, 20);
+  // Pale glass dome: faint cyan shell over bold brass meridian ribs and equator.
+  const dome = mesh(g, new THREE.SphereGeometry(16.2, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('glass', 0x9fd8d2, 0.12, { transparent: true, opacity: 0.35, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 17, 0);
+  dome.castShadow = false;
+  const ring = mesh(g, new THREE.TorusGeometry(16.2, 0.75, 10, 56), brass, 0, 17.2, 0); ring.rotation.x = Math.PI / 2; ring.castShadow = false;
+  const ribGeometry = new THREE.TorusGeometry(16.2, 0.45, 8, 32, Math.PI);
+  for (let i = 0; i < 12; i++) {
+    const rib = mesh(g, ribGeometry, brass, 0, 17, 0);
+    rib.castShadow = false;
+    rib.rotation.set(Math.PI / 2, 0, i * Math.PI / 12);
+  }
+  // Big telescope: brass tube angled up out of the dome, dark eyepiece crowning it.
+  const tube = cyl(g, brass, 6.5, 30, 0, 1.9, 2.6, 28, 12); tube.rotation.z = -0.9; tube.rotation.y = 0.2;
+  const eyepiece = cyl(g, shadowStone, 17.8, 39.2, -2.45, 1.1, 1.1, 3.2, 10); eyepiece.rotation.z = -0.9; eyepiece.rotation.y = 0.2;
+  cyl(g, wood, 0, 20, 0, 2.2, 2.5, 4, 10); box(g, brass, 0, 21, 0, 8, 0.35, 0.5);
+  for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10; cyl(g, brass, Math.sin(a) * 18, 17.5, Math.cos(a) * 18, 0.15, 0.15, 3.2, 6); }
+  box(g, shadowStone, 0, 4.8, 14.2, 4, 8, 0.4); box(g, windowMat, 0, 6, 14.45, 1.4, 2.2, 0.15);
+  for (const x of [-5, 5]) box(g, pale, x, 8, 14, 1, 15, 1);
+}
+function buildHarbor(g, updates) {
+  // Inlet basin and pier extending toward the western water.
+  mesh(g, new THREE.CylinderGeometry(34, 30, 0.28, 32), mat('pond', 0x326f73, 0.24, { metalness: 0.16, transparent: true, opacity: 0.88 }), -15, 0.25, -4, 1.3, 1, 0.78);
+  for (let i = 0; i < 10; i++) {
+    const x = -5 - i * 4.2; box(g, lightWood, x, 1.7, 0, 4, 0.45, 12, (i % 2) * 0.03);
+    for (const z of [-4.8, 4.8]) cyl(g, wood, x, 0.2, z, 0.55, 0.8, 4.2, 8);
+  }
+  for (let i = 0; i < 3; i++) { const x = -12 - i * 9, z = -5 + i * 4; box(g, wood, x, 2, z, 4.2, 1.1, 3.4); box(g, pale, x, 2.7, z, 3.7, 0.3, 2.9); }
+  // Little folded-paper hulls and triangular sails.
+  for (let i = 0; i < 3; i++) {
+    const boat = new THREE.Group(); boat.position.set(-7 - i * 13, 0.55, -16 + i * 13); g.add(boat);
+    const sailColor = mat(`sail${i}`, [0xf1dfb8, 0xd7a77a, 0xe9e4ce][i]);
+    mesh(boat, new THREE.ConeGeometry(1, 1, 3), sailColor, 0, 2.6, 0, 3.2, 4.5, 0.25, Math.PI / 2);
+    box(boat, wood, 0, 0.4, 0, 5, 0.55, 2.2); box(boat, pale, 0, 0.75, 0, 4.2, 0.2, 1.7);
+    cyl(boat, wood, 0, 1.8, 0, 0.12, 0.12, 3.2, 6); updates.push(t => { boat.position.y = 0.55 + Math.sin(t * 1.7 + i * 2) * 0.32; boat.rotation.z = Math.sin(t + i) * 0.025; });
+  }
+  // Hut, stacks, lantern lines.
+  box(g, wood, 18, 4, -2, 13, 8, 10); box(g, cream, 18, 5, 8, 4, 3, 0.25);
+  box(g, roof, 14, 9, -2, 8, 1.4, 12, -0.38); box(g, roof, 22, 9, -2, 8, 1.4, 12, 0.38);
+  for (const [x, z] of [[-29, -2], [27, -12], [30, 12]]) { cyl(g, wood, x, 8, z, 0.35, 0.48, 16, 7); lantern(g, x, 8, z, 1.1); }
+  for (let i = 0; i < 4; i++) { box(g, lightWood, 21 + (i % 2) * 3, 1.5 + Math.floor(i / 2) * 2.5, 13, 2.5, 2.4, 2.2); cyl(g, wood, -21 + i * 3, 2, 13, 1.2, 1.2, 4, 10); }
+}
+function buildMarket(g) {
+  const stripe = [0xb85f43, 0xe7d3aa, 0xc47a4c, 0xf0dfbd];
+  for (let s = 0; s < 3; s++) {
+    const x = (s - 1) * 17, z = s === 1 ? 1 : -3;
+    for (const dx of [-5.5, 5.5]) for (const dz of [-4, 4]) box(g, wood, x + dx, 6, z + dz, 0.7, 12, 0.7);
+    for (let k = 0; k < 8; k++) box(g, mat(`stripe${k}`, stripe[(k + s) % 4]), x - 5 + k * 1.42, 12, z, 1.5, 0.45, 9, -0.16);
+    box(g, lightWood, x, 4, z + 3.2, 12, 2.2, 2.1); box(g, wood, x, 2.7, z + 3.2, 12.6, 0.5, 2.7);
+    for (let c = 0; c < 3; c++) { box(g, lightWood, x - 3.6 + c * 3.5, 2.5, z + 4.8, 2.4, 2.4, 1.8); box(g, pale, x - 3.6 + c * 3.5, 3.8, z + 4.8, 2.5, 0.25, 1.9); }
+    cyl(g, brass, x, 2.2, z - 5.8, 1.3, 1.5, 3.5, 9); mesh(g, new THREE.IcosahedronGeometry(1, 1), mat(`ember${s}`, 0xff8b39, 0.4, { emissive: 0xff4c16, emissiveIntensity: 2.1 }), x, 4.4, z - 5.8, 1.3, 1.5, 1.3);
+    glowMats.push(g.children[g.children.length - 1]);
+  }
+  for (const x of [-31, 31]) { cyl(g, wood, x, 12, -1, 0.35, 0.5, 24, 8); const flag = mesh(g, new THREE.ConeGeometry(1, 1, 3), mat('flag', 0xd16b48), x + 2, 19, -1, 3, 5, 0.3, -Math.PI / 2); flag.rotation.z = -Math.PI / 2; lantern(g, x, 10, 1, 1.3); }
+  // A dipped string of warm bulbs across the stalls.
+  for (let i = 0; i < 7; i++) lantern(g, -25 + i * 8, 16 - Math.sin(i / 6 * Math.PI) * 3, -9, 0.48);
+}
+function seeded(seed = 87231) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const riverZ = x => 52 + 8 * Math.sin(x * 0.008);
+function nearRoute(x, z, route, threshold) {
+  for (let i = 1; i < route.length; i++) { const a = route[i - 1], b = route[i], dx = b.x - a.x, dz = b.z - a.z; const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1); if (Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < threshold) return true; }
+  return false;
+}
+function buildTree(scene, x, z, r, h, autumn, rand) {
+  const y = terrainHeight(x, z), group = new THREE.Group(); group.position.set(x, y, z); group.rotation.z = (rand() - 0.5) * 0.2; scene.add(group);
+  cyl(group, mat('bark', 0x64452f), 0, h * 0.34, 0, r * 0.34, r * 0.52, h * 0.72, 7, rand() * 0.5);
+  const greens = autumn ? [0xb87543, 0xd18a4e] : [0x346b4e, 0x50815a];
+  for (let i = 0; i < 4; i++) { const s = r * (0.85 + rand() * 0.15); mesh(group, unitSphere, mat(`leaf-${greens[i % 2]}`, greens[i % 2]), (rand() - 0.5) * r * 0.7, h * (0.56 + i * 0.085), (rand() - 0.5) * r * 0.7, s * (0.85 + rand() * 0.2), s * (0.8 + rand() * 0.18), s * (0.85 + rand() * 0.2)); }
+}
+function buildWell(scene, x, z, ry) {
+  const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
+  const ring = mesh(g, cachedGeometry('wellRing', () => new THREE.TorusGeometry(2.35, 0.55, 9, 20)), stone, 0, 0.8, 0);
+  ring.rotation.x = Math.PI / 2; ring.castShadow = false;
+  const water = mesh(g, cachedGeometry('wellWater', () => new THREE.CircleGeometry(1.85, 14)), mat('wellWater', 0x24424c, 0.15, { metalness: 0.3 }), 0, 0.5, 0);
+  water.rotation.x = -Math.PI / 2; water.castShadow = false;
+  for (const sx of [-1.9, 1.9]) mesh(g, cachedGeometry('wellPost', () => new THREE.CylinderGeometry(0.24, 0.32, 4.6, 8)), stone, sx, 3, 0);
+  const bar = mesh(g, cachedGeometry('wellBar', () => new THREE.CylinderGeometry(0.14, 0.14, 4.2, 8)), wood, 0, 4.15, 0); bar.rotation.z = Math.PI / 2; bar.castShadow = false;
+  const roofL = box(g, roof, -1.45, 5.5, 0, 3.2, 0.4, 3.7); roofL.rotation.z = 0.4;
+  const roofR = box(g, roof, 1.45, 5.5, 0, 3.2, 0.4, 3.7); roofR.rotation.z = -0.4;
+  const rope = mesh(g, cachedGeometry('wellRope', () => new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6)), wood, -0.9, 3.3, 0); rope.castShadow = false;
+  const bucket = mesh(g, cachedGeometry('wellBucket', () => new THREE.CylinderGeometry(0.34, 0.44, 0.65, 10)), brass, -0.9, 2.35, 0); bucket.castShadow = false;
+  const before = g.children.length; lantern(g, 2.9, 0.4, 0.9, 0.75);
+  for (let i = before; i < g.children.length; i++) g.children[i].castShadow = false;
+  colliders.push({ x, z, r: 3 });
+}
+function buildCottage(scene, x, z, variant, rand) {
+  const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rand() * Math.PI * 2; g.scale.setScalar(0.82); scene.add(g);
+  const w = 9 + rand() * 3.5, d = 7 + rand() * 2.5, h = 5.5 + rand() * 1.8;
+  box(g, stone, 0, 0.8, 0, w + 1, 1.6, d + 1); box(g, mat(`cottage${variant}`, [0xc6a77d, 0xb8c2a0, 0xd2b58e, 0xb68b71, 0xc7c1a7, 0x9fb4a7][variant]), 0, h / 2 + 1.4, 0, w, h, d);
+  // Two pitched roof planes meet at a raised ridge, with overhang and chimney.
+  box(g, mat(`cottageRoof${variant}`, [0x8e5141, 0x665b50, 0x9c654b, 0x76514b, 0x6a665a, 0x985e47][variant]), -w * 0.27, h + 4, 0, w * 0.66, 1.3, d + 2, -0.48);
+  box(g, mats[`cottageRoof${variant}`], w * 0.27, h + 4, 0, w * 0.66, 1.3, d + 2, 0.48);
+  box(g, stone, w * 0.27, h + 6, -d * 0.22, 1.8, 5.5, 2);
+  box(g, wood, 0, 3.4, d / 2 + 0.12, 2, 4.8, 0.3);
+  for (const wx of [-w * 0.28, w * 0.28]) { const win = box(g, windowMat, wx, h * 0.62 + 1, d / 2 + 0.18, 1.4, 1.8, 0.2); box(g, wood, wx, h * 0.62 + 1, d / 2 + 0.31, 0.18, 2.2, 0.14); }
+  for (const xoff of [-3, 3]) { box(g, wood, xoff, 3.5, d / 2 + 2, 0.3, 5.5, 0.3); box(g, lightWood, xoff, 6.5, d / 2 + 2, 0.35, 0.35, 4.2); }
+  box(g, lightWood, 0, 4.4, d / 2 + 2, 7, 0.35, 4.2);
+  colliders.push({ x, z, r: Math.max(w, d) * 0.68 });
+}
+function buildDressing(scene, updates) {
+  const rand = seeded();
+  let planted = 0, tries = 0;
+  while (planted < 55 && tries++ < 1200) {
+    const x = -415 + rand() * 830, z = -275 + rand() * 530;
+    if (Math.abs(z - riverZ(x)) < 66 || nearRoute(x, z, LOW_CAUSEWAY_ROUTE, 40) || nearRoute(x, z, HIGH_TERRACE_ROUTE, 40)) continue;
+    if (Math.hypot(x, z - 118) < 30 || (z > 50 && z < 210 && Math.abs(x) < 145) || (z < 135 && z > -220 && Math.abs(x) < 72)) continue;
+    if (LANDMARKS.some(p => Math.hypot(x - p.x, z - p.z) < 58)) continue;
+    const r = 4 + rand() * 2.5, h = 10 + rand() * 7; buildTree(scene, x, z, r, Math.min(17.9, h), rand() < 0.18, rand);
+    planted++;
+  }
+  const homes = [[-330,-70],[-250,-5],[-78,18],[82,10],[335,-95],[90,220]];
+  // Distinct midground silhouettes frame the fork without crowding its center.
+  for (const [x, z, r, h] of [[-178,-18,7,16], [188,-32,7,16], [-218,-106,6,13], [220,-128,6,14], [-82,-176,5,12], [86,-196,5,13]]) buildTree(scene, x, z, r, h, false, rand);
+  const shrubMat = mat('midgroundShrub', 0x557650), shrubLight = mat('midgroundShrubLight', 0x71885b);
+  for (const [x, z] of [[-160,-8],[164,-12],[-205,-80],[205,-90],[-92,-145],[96,-174]]) {
+    const y = terrainHeight(x, z);
+    mesh(scene, unitSphere, shrubMat, x, y + 1.4, z, 4.2, 1.8, 3.2);
+    mesh(scene, unitSphere, shrubLight, x + 2.2, y + 1.25, z - 0.8, 2.7, 1.5, 2.3);
+  }
+  homes.forEach(([x,z], i) => buildCottage(scene, x, z, i, rand));
+  // Fork marker near spawn; split arrow boards point down each branch.
+  const y = terrainHeight(-20, 104), post = new THREE.Group(); post.position.set(-20, y, 104); scene.add(post);
+  cyl(post, wood, 0, 5.5, 0, 0.52, 0.68, 11, 8);
+  for (const [side, label] of [[-1, 'CAUSEWAY'], [1, 'TERRACE']]) {
+    const x = side * 4.1; box(post, lightWood, x, 7.5, 0, 8.2, 2.0, 0.48);
+    const tip = mesh(post, new THREE.ConeGeometry(0.82, 1, 3), lightWood, x + side * 4.45, 7.5, 0, 1.65, 2.0, 0.6, -side * Math.PI / 2); tip.rotation.z = -side * Math.PI / 2;
+    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 80; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#463829'; ctx.font = 'bold 32px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, 160, 40);
+    const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); sign.position.set(x, 7.5, 0.34); sign.scale.set(7.2, 1.8, 1); post.add(sign);
+  }
+  // Stone well waymarkers beside the fork, mid-terrace and the harbor approach.
+  for (const [wx, wz, wry] of [[14, 96, 0.5], [92, 2, -0.8], [-196, 78, 1.15]]) buildWell(scene, wx, wz, wry);
+  // Low timber fences trace exposed segments of the upper terrace trail.
+  for (let i = 5; i < HIGH_TERRACE_ROUTE.length - 1; i++) {
+    const a = HIGH_TERRACE_ROUTE[i], b = HIGH_TERRACE_ROUTE[i + 1], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), nx = dz / len, nz = -dx / len;
+    const ax = a.x + nx * 6, az = a.z + nz * 6, bx = b.x + nx * 6, bz = b.z + nz * 6;
+    for (const t of [0, 1]) { const px = t ? bx : ax, pz = t ? bz : az; cyl(scene, wood, px, terrainHeight(px, pz) + 1.1, pz, 0.27, 0.34, 2.2, 7); }
+    const segments = Math.max(1, Math.ceil(len / 5));
+    for (let s = 0; s < segments; s++) {
+      const t0 = s / segments, t1 = (s + 1) / segments;
+      const x0 = THREE.MathUtils.lerp(ax, bx, t0), z0 = THREE.MathUtils.lerp(az, bz, t0), x1 = THREE.MathUtils.lerp(ax, bx, t1), z1 = THREE.MathUtils.lerp(az, bz, t1);
+      const plank = box(scene, wood, (x0 + x1) / 2, (terrainHeight(x0, z0) + terrainHeight(x1, z1)) * 0.5 + 1.2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0), 0.32, 0.32, Math.atan2(z1 - z0, x1 - x0));
+      plank.rotation.z = Math.atan2(terrainHeight(x1, z1) - terrainHeight(x0, z0), Math.hypot(x1 - x0, z1 - z0));
+    }
+  }
+}
+export function buildLandmarks(scene) {
+  colliders.length = 0; const updates = [], beaconsByLandmark = [], targets = [], builders = [buildTower, buildWindmill, buildObservatory, buildHarbor, buildMarket];
+  const heights = [64, 68, 80, 48, 48], verticalScales = [1.12, 1.46, 1.65, 1, 1];
+  LANDMARKS.forEach((p, i) => {
+    const g = baseGroup(scene, p, heights[i], verticalScales[i]); beaconsByLandmark.push(g.children.find(o => o.userData.beacon));
+    builders[i](g, updates); colliders.push({ x: p.x, z: p.z, r: i === 2 ? 17 : 18 });
+    const marker = new THREE.Group(); marker.position.set(p.x, terrainHeight(p.x, p.z) + 0.12, p.z); scene.add(marker);
+    const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xffbd4f, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.15, 2.42, 40), ringMaterial); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 4; marker.add(ring);
+    const pillarMaterial = new THREE.MeshBasicMaterial({ color: 0xffb849, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.65, 22, 12, 1, true), pillarMaterial);
+    pillar.position.y = 11; pillar.renderOrder = 4; marker.add(pillar);
+    marker.visible = false; targets.push({ marker, ring, pillar, completed: false });
+  });
+  buildDressing(scene, updates);
+  const beacons = []; scene.traverse(o => { if (o.userData.beacon) beacons.push(o); });
+  function setTargets(nextIndex, thenIndex) {
+    targets.forEach((target, index) => {
+      const next = index === nextIndex && !target.completed, then = index === thenIndex && !target.completed;
+      target.marker.visible = next || then || target.completed;
+      target.pillar.visible = next;
+      target.ring.material.color.setHex(target.completed ? 0xffd16d : next ? 0xffbd4f : 0xd7dfc5);
+      target.ring.material.opacity = target.completed ? 0.92 : then ? 0.64 : 0.95;
+    });
+  }
+  function reset() {
+    beaconsByLandmark.forEach((beacon, index) => {
+      if (!beacon) return;
+      delete beacon.userData.completed;
+      beacon.material.color.setHex(LANDMARKS[index].color); beacon.material.opacity = 0.32;
+      targets[index].completed = false; targets[index].marker.visible = false; targets[index].pillar.visible = false;
+    });
+  }
+  return { setTargets, setCompleted(index) {
+    const beacon = beaconsByLandmark[index], target = targets[index];
+    if (beacon) { beacon.userData.completed = true; beacon.material.color.setHex(0xffc45f); beacon.material.opacity = 0.34; }
+    if (target) { target.completed = true; target.pillar.visible = false; target.marker.visible = true; target.ring.material.color.setHex(0xffd16d); }
+  }, reset, update(timeSeconds) {
+    for (const fn of updates) fn(timeSeconds);
+    for (const target of targets) if (target.marker.visible && !target.completed && target.pillar.visible) {
+      const pulse = 0.88 + (Math.sin(timeSeconds * 3.2) + 1) * 0.16;
+      target.ring.scale.setScalar(pulse); target.ring.material.opacity = 0.72 + (Math.sin(timeSeconds * 3.2) + 1) * 0.12;
+      target.pillar.material.opacity = 0.11 + (Math.sin(timeSeconds * 2.1) + 1) * 0.025;
+    }
+    for (const b of beacons) if (!b.userData.completed) b.material.opacity = 0.2 + (0.08 * (0.5 + 0.5 * Math.sin(timeSeconds * 1.8 + b.position.x)));
+    for (const l of glowMats) if (l.parent) l.material.emissiveIntensity = 1.55 + Math.sin(timeSeconds * 3.1 + l.position.x * 0.7) * 0.28;
+  } };
+}

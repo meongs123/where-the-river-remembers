@@ -1,0 +1,155 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { riverZ, terrainHeight } from './terrain.js';
+
+const clamp = THREE.MathUtils.clamp;
+export const SKIFF_DOCKS = [
+  { x: -200, z: 74, bank: 'south' }, { x: -60, z: 78, bank: 'south' }, { x: 150, z: 89, bank: 'south' },
+  { x: -160, z: 18, bank: 'north' }, { x: 0, z: 26, bank: 'north' }, { x: 110, z: 32, bank: 'north' },
+].map(d => ({ ...d, boardX: d.x, boardZ: riverZ(d.x) + 18 }));
+const dockSpecs = SKIFF_DOCKS;
+
+function makeMesh(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz);
+  mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+}
+
+export function createSkiff(scene) {
+  const wood = new THREE.MeshStandardMaterial({ color: 0x70462e, roughness: 0.76 });
+  const lightWood = new THREE.MeshStandardMaterial({ color: 0xa8794c, roughness: 0.74 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x49352b, roughness: 0.82 });
+  const amber = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9a35, emissiveIntensity: 2.1, roughness: 0.32 });
+  const skiff = new THREE.Group(); scene.add(skiff);
+  // Scaled ~16 x ~5.5 hull; deck top stays at 0.55 above the skiff origin, matching the courier's riding feet.
+  const boat = new THREE.Group(); boat.scale.set(1.45, 1.45, 1.45); skiff.add(boat);
+  const hull = makeMesh(boat, new THREE.CylinderGeometry(0.5, 1.5, 11, 18, 2), wood, 0, 0.1, 0, 1.4, 1, 0.75);
+  hull.rotation.x = Math.PI / 2;
+  makeMesh(boat, new THREE.BoxGeometry(3.7, 0.16, 8.5), lightWood, 0, 0.38, 0, 1, 1, 1);
+  makeMesh(boat, new THREE.ConeGeometry(2.05, 2.4, 4), wood, 0, 0.8, -4.75, 1.05, 1, 0.72).rotation.x = -Math.PI / 2;
+  makeMesh(boat, new THREE.BoxGeometry(3.6, 0.5, 0.4), darkWood, 0, 0.68, 4.9);
+  for (const side of [-1, 1]) {
+    const rail = makeMesh(boat, new THREE.BoxGeometry(0.18, 0.42, 9.3), lightWood, side * 1.84, 0.52, 0);
+    rail.rotation.z = side * -0.03;
+  }
+  makeMesh(boat, new THREE.BoxGeometry(2.9, 0.22, 0.7), lightWood, 0, 0.38, 0.35);
+  // Stern lantern, post, and one visible oar.
+  makeMesh(boat, new THREE.CylinderGeometry(0.075, 0.11, 1.5, 7), darkWood, 0, 1.0, 4.55);
+  makeMesh(boat, new THREE.BoxGeometry(0.4, 0.1, 0.1), darkWood, 0, 1.75, 4.55);
+  const lamp = makeMesh(boat, new THREE.OctahedronGeometry(0.27, 1), amber, 0, 1.5, 4.55);
+  lamp.userData.glow = true;
+  const skiffLight = new THREE.PointLight(0xffaf50, 1.4, 16); skiffLight.position.set(0, 1.5, 4.55); boat.add(skiffLight);
+  const oar = makeMesh(boat, new THREE.CylinderGeometry(0.055, 0.075, 4.2, 7), lightWood, 2.3, 0.5, 0.2);
+  oar.rotation.z = Math.PI / 2; oar.rotation.x = -0.22;
+  makeMesh(boat, new THREE.BoxGeometry(0.18, 0.09, 0.78), lightWood, 4.08, 0.5, 0.2).rotation.z = 0.12;
+
+  const ringGeo = new THREE.TorusGeometry(2.15, 0.16, 8, 32);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 1.8, roughness: 0.3, transparent: true, depthWrite: false });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x68452e, roughness: 0.8 });
+  const signMat = new THREE.MeshStandardMaterial({ color: 0xd0aa70, roughness: 0.76 });
+  const docks = dockSpecs.map((spec, index) => {
+    const group = new THREE.Group();
+    const landY = terrainHeight(spec.x, spec.z), deckY = spec.bank === 'south' ? 2.9 : landY + 0.38;
+    group.position.set(spec.x, deckY, spec.z); scene.add(group);
+    const ring = makeMesh(group, ringGeo, ringMat, 0, 0.12, 0, 1, 1, 1); ring.rotation.x = -Math.PI / 2; ring.castShadow = false;
+    if (spec.bank === 'south') {
+      const plankMats = [wood, lightWood, darkWood];
+      for (let i = -2; i <= 2; i++) makeMesh(group, new THREE.BoxGeometry(7.6, 0.24, 1.15), plankMats[(i + 2) % plankMats.length], 0, -0.08, i * 1.08);
+      for (const x of [-3.35, 3.35]) for (const z of [-2.05, 2.05]) makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, 2.8, 7), postMat, x, -1.35, z);
+    } else {
+      makeMesh(group, new THREE.BoxGeometry(5.4, 0.28, 3.8), signMat, 0, -0.16, 0);
+      for (const x of [-2.25, 2.25]) makeMesh(group, new THREE.CylinderGeometry(0.17, 0.21, 0.8, 7), postMat, x, -0.46, 0);
+      for (let i = -1; i <= 1; i++) makeMesh(group, new THREE.BoxGeometry(5.15, 0.08, 0.09), wood, 0, 0.01, i * 1.05);
+    }
+    // Every landing carries a recognizable sign and lantern, visible above the bank.
+    makeMesh(group, new THREE.CylinderGeometry(0.09, 0.13, 2.25, 7), postMat, 2.7, 1.12, 1.65);
+    makeMesh(group, new THREE.BoxGeometry(1.15, 0.64, 0.13), signMat, 2.7, 1.78, 1.65);
+    makeMesh(group, new THREE.CylinderGeometry(0.28, 0.22, 0.11, 8), postMat, 2.7, 2.34, 1.65);
+    const glow = makeMesh(group, new THREE.OctahedronGeometry(0.28, 1), amber, 2.7, 2.62, 1.65); glow.userData.glow = true;
+    const dockLight = new THREE.PointLight(0xffaa4d, 1.0, 18); dockLight.position.set(2.7, 2.65, 1.65); group.add(dockLight);
+    return { ...spec, index, landY, deckY, group, ring };
+  });
+
+  const buoyGeo = new THREE.CylinderGeometry(0.34, 0.48, 0.9, 9);
+  const cyan = new THREE.MeshStandardMaterial({ color: 0x39e7e0, emissive: 0x00dfe0, emissiveIntensity: 2.2, roughness: 0.35 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 2.0, roughness: 0.34 });
+  const buoyTopGeo = new THREE.SphereGeometry(0.26, 10, 8);
+  const buoys = [];
+  const laneXs = [];
+  for (let x = -260; x <= 140; x += 40) laneXs.push(x);
+  laneXs.push(160);
+  laneXs.forEach((x, i) => {
+    const z = riverZ(x) + 18, mat = i % 2 ? gold : cyan, buoy = new THREE.Group(); scene.add(buoy);
+    const base = makeMesh(buoy, buoyGeo, darkWood, 0, 0, 0, 0.75, 0.7, 0.75); base.castShadow = false;
+    const top = makeMesh(buoy, buoyTopGeo, mat, 0, 0.5, 0, 1, 0.8, 1); top.castShadow = false;
+    const halo = new THREE.PointLight(i % 2 ? 0xffb04b : 0x19e4e0, 0.8, 8); halo.position.y = 0.45; buoy.add(halo);
+    buoys.push({ group: buoy, x, z, phase: i * 0.83 });
+  });
+
+  const wakeGeo = new THREE.RingGeometry(0.72, 1, 20);
+  const wakeTemplate = new THREE.MeshBasicMaterial({ color: 0x7cefe6, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
+  const wakes = Array.from({ length: 16 }, () => {
+    const material = wakeTemplate.clone(), mesh = new THREE.Mesh(wakeGeo, material);
+    material.opacity = 0.28;
+    mesh.rotation.x = -Math.PI / 2; mesh.visible = false; mesh.renderOrder = 3; mesh.castShadow = false; scene.add(mesh);
+    return { mesh, material, age: 99 };
+  });
+  const splash = Array.from({ length: 4 }, () => {
+    const material = wakeTemplate.clone(), mesh = new THREE.Mesh(wakeGeo, material);
+    material.opacity = 0.28;
+    mesh.rotation.x = -Math.PI / 2; mesh.visible = false; mesh.renderOrder = 3; mesh.castShadow = false; scene.add(mesh);
+    return { mesh, material, age: 99 };
+  });
+  let wakeCursor = 0, splashCursor = 0, lastWake = null, targetDock = 1;
+  function splashAt(x, z, y = 0.4) {
+    const item = splash[splashCursor++ % splash.length]; item.age = 0; item.mesh.visible = true;
+    item.mesh.position.set(x, y + 0.08, z); item.mesh.scale.setScalar(0.35); item.material.opacity = 0.45;
+  }
+  function setDock(index) { targetDock = clamp(index, 0, docks.length - 1); }
+  function nearestDock(pos, maxDist = Infinity, boardPoint = false) {
+    let nearest = -1, best = maxDist;
+    docks.forEach((dock, i) => {
+      const x = boardPoint ? dock.boardX : dock.x, z = boardPoint ? dock.boardZ : dock.z;
+      const d = Math.hypot(pos.x - x, pos.z - z); if (d <= best) { nearest = i; best = d; }
+    });
+    return nearest;
+  }
+  function update(t, playerPos, yaw, waterY, riding) {
+    docks.forEach((dock, i) => {
+      dock.ring.material = ringMat;
+      dock.ring.material.emissiveIntensity = 1.45 + (Math.sin(t * 3 + i) + 1) * 0.5;
+      dock.ring.scale.setScalar(1 + Math.sin(t * 2.4 + i) * 0.045);
+    });
+    buoys.forEach(b => { b.group.position.set(b.x, waterY + 0.38 + Math.sin(t * 2.2 + b.phase) * 0.12, b.z); });
+    const dock = docks[targetDock];
+    if (riding) {
+      skiff.position.set(playerPos.x, waterY + Math.sin(t * 2.1) * 0.09, playerPos.z);
+      skiff.rotation.y = yaw;
+      const moved = lastWake && Math.hypot(playerPos.x - lastWake.x, playerPos.z - lastWake.z) > 2.8;
+      if (moved) {
+        const item = wakes[wakeCursor++ % wakes.length]; item.age = 0; item.mesh.visible = true;
+        item.mesh.position.set(playerPos.x + Math.sin(yaw) * 2.8, waterY + 0.06, playerPos.z + Math.cos(yaw) * 2.8);
+        item.mesh.scale.setScalar(0.35); item.material.opacity = 0.4;
+      }
+      lastWake = { x: playerPos.x, z: playerPos.z };
+    } else {
+      skiff.position.set(dock.boardX, waterY + Math.sin(t * 2.1) * 0.09, dock.boardZ);
+      skiff.rotation.y = 0;
+      lastWake = null;
+    }
+    for (const item of [...wakes, ...splash]) {
+      if (item.age >= 1.1) continue;
+      item.age += 1 / 60;
+      const f = Math.min(1, item.age / 1.1);
+      item.mesh.scale.setScalar(0.35 + f * (item === splash[0] ? 2.2 : 1.25));
+      item.material.opacity = item.mesh.visible ? (item.age < 0.9 ? 0.4 : 0.4 * (1.1 - item.age) / 0.2) : 0;
+      if (item.age >= 1.1) item.mesh.visible = false;
+    }
+  }
+  function setRidingVisual(riding) { skiff.visible = true; if (!riding) lastWake = null; }
+  function boardAt(index, waterY) {
+    setDock(index); const dock = docks[index]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null;
+  }
+  function disembarkAt(index, waterY) { const dock = docks[index]; splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null; }
+  function reset(waterY) { targetDock = 1; lastWake = null; skiff.visible = true; const dock = docks[targetDock]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splash.forEach(item => { item.age = 99; item.mesh.visible = false; }); wakes.forEach(item => { item.age = 99; item.mesh.visible = false; }); }
+  return { group: skiff, docks, nearestDock, setRidingVisual, update, setDock, boardAt, disembarkAt, reset };
+}

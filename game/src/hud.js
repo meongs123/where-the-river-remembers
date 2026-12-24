@@ -1,0 +1,89 @@
+import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
+import { riverZ } from './terrain.js';
+
+const byId = id => document.getElementById(id);
+const mapX = x => 5 + (x + 450) / 900 * 142;
+const mapY = z => 5 + (z + 300) / 600 * 96;
+
+export function createHud() {
+  const task = byId('task-copy'), timerEl = byId('timer'), countEl = byId('lantern-count');
+  const fill = byId('tide-fill'), tideLabel = byId('tide-label'), arrow = byId('marker-arrow'), canvas = byId('minimap'), ctx = canvas.getContext('2d');
+  const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance');
+  const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
+  let lastMap = 0, toastUntil = 0, popupTimer = 0;
+  function showToast(text, now = performance.now() / 1000) { toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2.4; }
+  function popup(text, color = '#ffe3b2') {
+    popupEl.textContent = text; popupEl.style.color = color;
+    popupEl.classList.remove('pop'); void popupEl.offsetWidth; popupEl.classList.add('pop');
+    clearTimeout(popupTimer); popupTimer = setTimeout(() => popupEl.classList.remove('pop'), 1600);
+  }
+  function showOverlay(title, copy) { overlayTitle.textContent = title; overlayCopy.textContent = copy; overlay.classList.add('visible'); }
+  function hideOverlay() { overlay.classList.remove('visible'); }
+  function resetTransient() {
+    toast.classList.remove('visible'); popupEl.classList.remove('pop');
+    clearTimeout(popupTimer); toastUntil = 0;
+  }
+  function route(points, color, dash) {
+    ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(mapX(p.x), mapY(p.z)) : ctx.moveTo(mapX(p.x), mapY(p.z)));
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function drawMap(state, now) {
+    ctx.clearRect(0, 0, 152, 106); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, 152, 106);
+    ctx.fillStyle = '#117c78'; ctx.beginPath();
+    for (let i = 0; i <= 40; i++) { const x = -450 + i * 900 / 40, z = riverZ(x) - 24; const px = mapX(x), py = mapY(z); if (!i) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+    for (let i = 40; i >= 0; i--) { const x = -450 + i * 900 / 40, z = riverZ(x) + 24; ctx.lineTo(mapX(x), mapY(z)); }
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i <= 42; i++) { const x = -260 + i * 420 / 42, z = riverZ(x) + 18; if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z)); }
+    ctx.strokeStyle = '#55f1eb'; ctx.lineWidth = 2.2; ctx.setLineDash([]); ctx.stroke();
+    (state.docks || []).forEach(d => {
+      const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#eafcff'; ctx.fill(); ctx.strokeStyle = '#35dcd9'; ctx.lineWidth = 1.4; ctx.stroke();
+    });
+    route(LOW_CAUSEWAY_ROUTE, state.tide?.flooded ? '#e84f55' : state.tide?.level > 0.01 ? '#55b9d0' : '#e6bd72', [2, 3]);
+    route(HIGH_TERRACE_ROUTE, '#ad6548', [3, 3]);
+    if (state.tide?.flooded) {
+      const cx = mapX(-45), cy = mapY(52); ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 7, cy - 7); ctx.lineTo(cx + 7, cy + 7); ctx.moveTo(cx + 7, cy - 7); ctx.lineTo(cx - 7, cy + 7); ctx.stroke();
+    }
+    LANDMARKS.forEach((p, i) => {
+      const x = mapX(p.x), y = mapY(p.z), lit = state.litIds.includes(i), next = i === state.nextIndex, then = i === state.thenIndex;
+      const radius = next ? 5.8 : lit ? 4.3 : then ? 4.5 : 3.2;
+      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? '#f4c56b' : next ? '#ffbd4a' : then ? '#172729' : '#513b30';
+      ctx.fill(); ctx.strokeStyle = next ? '#fff8df' : then ? '#fff0c8' : lit ? '#ffe5a8' : '#bca47b';
+      ctx.lineWidth = next ? 2 : then ? 1.5 : 1; ctx.stroke();
+      if (!lit && !next && !then) { ctx.fillStyle = '#fff0c8'; ctx.font = 'bold 7px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.name[0], x, y); }
+      if (next) { const pulse = 8.5 + (Math.sin(now * 4) + 1) * 1.8; ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.strokeStyle = '#fff8df'; ctx.lineWidth = 2; ctx.stroke(); }
+    });
+    if (state.marker) { ctx.beginPath(); ctx.arc(mapX(state.marker.x), mapY(state.marker.z), 3.4, 0, Math.PI * 2); ctx.fillStyle = '#e95e3b'; ctx.fill(); ctx.strokeStyle = '#fff0c5'; ctx.lineWidth = 1; ctx.stroke(); }
+    const x = mapX(state.player.x), y = mapY(state.player.z);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-(state.yaw || 0)); ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(-5.5, 5); ctx.lineTo(0, 2.2); ctx.lineTo(5.5, 5); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#30291e'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#423226'; ctx.font = 'bold 8px Georgia'; ctx.textAlign = 'left'; ctx.fillText('N', 5, 11);
+  }
+  function update(state) {
+    const now = state.elapsed;
+    if (state.nextIndex >= 0) {
+      const nextName = LANDMARKS[state.nextIndex].name;
+      const thenCopy = state.thenIndex >= 0 ? `THEN: ${LANDMARKS[state.thenIndex].name}` : 'THEN: Beat the tide home';
+      task.innerHTML = `NEXT: ${nextName}<small>${thenCopy}</small>`;
+    } else task.innerHTML = 'NEXT: All shores lit<small>THEN: Beat the tide home</small>';
+    const dusk = Math.max(0, Math.ceil(state.duskRemaining));
+    timerEl.textContent = `DUSK ${Math.floor(dusk / 60)}:${String(dusk % 60).padStart(2, '0')}`;
+    const tide = state.tide || { level: 0, flooded: false, secondsToFlood: 18, label: 'TIDE FLOODS IN 0:18' };
+    tideLabel.textContent = tide.label;
+    countEl.textContent = `✦  ${state.litCount} / 5`;
+    fill.style.width = `${Math.max(0, Math.min(1, tide.level)) * 100}%`;
+    if (state.nextIndex >= 0) {
+      const p = LANDMARKS[state.nextIndex], dx = p.x - state.player.x, dz = p.z - state.player.z;
+      const angle = Math.atan2(dx, -dz) + (state.yaw || 0);
+      arrow.style.transform = `translateX(-50%) rotate(${angle * 180 / Math.PI}deg)`;
+      distanceEl.textContent = `${Math.round(Math.hypot(dx, dz))} m`;
+      arrow.style.display = distanceEl.style.display = '';
+    } else arrow.style.display = distanceEl.style.display = 'none';
+    if (now >= toastUntil) toast.classList.remove('visible');
+    if (now - lastMap > 0.15) { drawMap(state, now); lastMap = now; }
+  }
+  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, overlay };
+}
