@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { WORLD_BOUNDS, LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, PALETTE } from './world-data.js';
+import { placeModel } from './assets.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -66,7 +67,7 @@ function ribbonGeometry(points, width, lift = 0) {
   return g;
 }
 
-export function buildTerrain(scene) {
+export function buildTerrain(scene, assets = null) {
   const cols = 240, rows = 160;
   const geo = new THREE.PlaneGeometry(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, cols, rows);
   geo.rotateX(-Math.PI / 2);
@@ -90,7 +91,7 @@ export function buildTerrain(scene) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); pos.needsUpdate = true; geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   ground.receiveShadow = true; scene.add(ground);
-  scatterNature(scene);
+  scatterNature(scene, assets);
   return ground;
 }
 
@@ -130,16 +131,27 @@ export function buildWater(scene) {
   return water;
 }
 
-function lanternPost(scene, x, z, scale = 1) {
-  const wood = material(0x60432d), brass = material(0xb67b43), glow = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 });
+function lanternPost(scene, x, z, scale = 1, assets = null) {
+  if (assets) {
+    const y = terrainHeight(x, z);
+    const lantern = placeModel(assets, 'fantasy/lantern', scene, { x, y, z, height: 4.6 * scale });
+    if (lantern) {
+      const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.3 * scale, 1), new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 }));
+      glow.position.set(x, y + 4.35 * scale, z);
+      glow.userData.glow = true;
+      scene.add(glow);
+      return;
+    }
+  }
+  const wood = material(0x60432d), brass = material(0xb67b43), glowMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 });
   const y = terrainHeight(x, z);
   addMesh(scene, new THREE.CylinderGeometry(0.18, 0.26, 2.2, 7), wood, x, y + 1.1 * scale, z, scale, scale, scale);
   addMesh(scene, new THREE.CylinderGeometry(0.34, 0.28, 0.13, 8), brass, x, y + 2.12 * scale, z, scale, scale, scale);
-  const lamp = addMesh(scene, new THREE.OctahedronGeometry(0.34, 1), glow, x, y + 2.52 * scale, z, scale, scale, scale);
+  const lamp = addMesh(scene, new THREE.OctahedronGeometry(0.34, 1), glowMat, x, y + 2.52 * scale, z, scale, scale, scale);
   lamp.userData.glow = true;
 }
 
-export function buildRoutes(scene) {
+export function buildRoutes(scene, assets = null) {
   const dirt = material(0x927052), stoneMats = [0xd2c29d, 0xe2d0a5, 0xbeb394].map(c => material(c));
   const stoneGeo = new THREE.CylinderGeometry(1, 1, 0.2, 7);
   const lowTrailPoints = [];
@@ -155,9 +167,9 @@ export function buildRoutes(scene) {
     const deckY = Math.max(y, 0.55);
     addMesh(scene, stoneGeo, stoneMats[i % stoneMats.length], p.x, deckY + 0.12, p.z, r, 0.8, r * (0.92 + (i % 2) * 0.12), (i * 0.63) % 2);
     if (i % 2 === 0) addMesh(scene, stoneGeo, stoneMats[(i + 1) % 3], p.x + 3.6, deckY + 0.08, p.z + 1.2, 1.8, 0.45, 1.35, i * 0.4);
-    if (i === 1) lanternPost(scene, p.x - 4.7, p.z + 1.5, 0.78);
+    if (i === 1) lanternPost(scene, p.x - 4.7, p.z + 1.5, 0.78, assets);
   });
-  lanternPost(scene, -52, 50, 0.9); lanternPost(scene, -38, 54, 0.9);
+  lanternPost(scene, -52, 50, 0.9, assets); lanternPost(scene, -38, 54, 0.9, assets);
   for (let i = 0; i < 20; i++) {
     const t = i / 19, x = THREE.MathUtils.lerp(-69, -31, t), z = riverZ(x) + 4 * Math.sin(t * Math.PI * 2);
     addMesh(scene, new THREE.CylinderGeometry(1, 1, 0.24, 7), stoneMats[i % stoneMats.length], x, 0.55, z, 2.65, 0.7, 2.4, i * 0.47);
@@ -176,7 +188,7 @@ export function buildRoutes(scene) {
   // Stepped terrace ribbon: wider sage-green band under a narrower raised tan center.
   scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 9.5, 0.18), material(0x7fa160)));
   scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 4.2, 0.3), material(0xc9a26b)));
-  HIGH_TERRACE_ROUTE.forEach((p, i) => { if (i % 3 === 0) lanternPost(scene, p.x - 5, p.z + 1, 0.78); });
+  HIGH_TERRACE_ROUTE.forEach((p, i) => { if (i % 3 === 0) lanternPost(scene, p.x - 5, p.z + 1, 0.78, assets); });
 
   // Raised timber bridge spans the river at the terrace fork.
   const bridge = { x: 55, z: 52 }, deckY = 3.35;
@@ -189,11 +201,62 @@ export function buildRoutes(scene) {
     }
   }
   for (const side of [-1, 1]) addMesh(scene, new THREE.BoxGeometry(0.36, 0.34, 48), bridgeRail, bridge.x + side * 3.2, deckY + 0.86, bridge.z);
-  lanternPost(scene, bridge.x - 6, bridge.z - 24, 0.85); lanternPost(scene, bridge.x + 6, bridge.z + 24, 0.85);
+  if (assets) {
+    for (const z of [34, 44, 54, 64, 74]) for (const side of [-1, 1]) placeModel(assets, 'nature/bridge_side_wood', scene, { x: bridge.x + side * 4.4, y: 0.7, z, scale: 3.4, ry: Math.PI / 2 });
+    for (const z of [36, 46, 56, 66]) for (const side of [-1, 1]) placeModel(assets, 'fantasy/fence', scene, { x: bridge.x + side * 3.6, y: deckY + 0.1, z, height: 3.2, ry: Math.PI / 2 });
+  }
+  lanternPost(scene, bridge.x - 6, bridge.z - 24, 0.85, assets); lanternPost(scene, bridge.x + 6, bridge.z + 24, 0.85, assets);
 }
 
-function scatterNature(scene) {
-  const rand = seeded(), rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x2e7d3a), material(0x3f8f45), material(0x4f9d41)];
+function scatterNature(scene, assets) {
+  const rand = seeded();
+  if (assets) {
+    // Real-model scatter: same exclusion rules, far fewer draw calls.
+    const rockKeys = ['nature/rock_largeA', 'nature/stone_largeA', 'pirate/rocks-a', 'pirate/rocks-b', 'pirate/rocks-c', 'fantasy/rock-large'];
+    let placed = 0;
+    const put = (key, opts) => { if (placeModel(assets, key, scene, opts)) placed++;
+    };
+    const fieldExcluded = (x, z) =>
+      Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112) ||
+      routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26;
+    for (let i = 0; i < 150; i++) {
+      const x = -435 + rand() * 870, z = -285 + rand() * 570;
+      if (fieldExcluded(x, z)) continue;
+      const y = terrainHeight(x, z) - 0.15;
+      if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
+      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+    }
+    const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
+    for (let i = 0; i < 90; i++) {
+      const route = routes[i % routes.length], index = Math.floor(rand() * (route.length - 1)), a = route[index], b = route[index + 1], t = rand();
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, side = rand() < 0.5 ? -1 : 1, offset = side * (8 + rand() * 13);
+      const x = a.x + dx * t + dz / len * offset, z = a.z + dz * t - dx / len * offset, y = terrainHeight(x, z) - 0.15;
+      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      if (i % 3 === 0) put((i / 3) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
+      if (i % 9 === 0) put('nature/mushroom_red', { x, y, z, height: 1.3, ry: rand() * Math.PI * 2 });
+    }
+    for (let i = 0; i < 46; i++) {
+      const a = rand() * Math.PI * 2, r = 7 + rand() * 32, x = Math.cos(a) * r, z = 118 + Math.sin(a) * r, y = terrainHeight(x, z) - 0.15;
+      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      if (i % 4 === 0) put((i / 4) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
+      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+    }
+    for (let i = 0; i < 90; i++) {
+      const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
+      if (z < -295 || z > 295) continue;
+      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0xa9d68f, shadow: false });
+    }
+    for (let i = 0; i < 18; i++) {
+      const x = -435 + rand() * 870, z = -285 + rand() * 570;
+      if (fieldExcluded(x, z)) continue;
+      const y = terrainHeight(x, z) - 0.15;
+      put(i % 2 === 0 ? 'nature/stump_round' : 'nature/log', { x, y, z, height: i % 2 === 0 ? 2.2 : 1.8, ry: rand() * Math.PI * 2 });
+    }
+    console.info('[terrain] model scatter placements:', placed, '/ 394 attempts');
+    return;
+  }
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x2e7d3a), material(0x3f8f45), material(0x4f9d41)];
   for (let i = 0; i < 170; i++) {
     const x = -435 + rand() * 870, z = -285 + rand() * 570;
     if (Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112)) continue;

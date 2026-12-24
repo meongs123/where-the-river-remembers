@@ -7,6 +7,7 @@ import { createHud } from './hud.js';
 import { createTide } from './tide.js';
 import { createSkiff } from './skiff.js';
 import { createNpcs } from './npcs.js';
+import { loadAssets } from './assets.js';
 
 const host = document.getElementById('game');
 const scene = new THREE.Scene();
@@ -29,10 +30,18 @@ sun.shadow.camera.left = -130; sun.shadow.camera.right = 130; sun.shadow.camera.
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00022; sun.shadow.normalBias = 0.025;
 scene.add(sun); scene.add(sun.target);
 
-const ground = buildTerrain(scene), water = buildWater(scene);
-buildRoutes(scene);
-const landmarks = buildLandmarks(scene), player = createPlayer(scene, colliders);
-const hud = createHud(), tide = createTide(scene), skiff = createSkiff(scene), npcs = createNpcs(scene), keys = Object.create(null);
+let assets = { models: new Map(), loaded: 0, failed: ['all'] };
+try {
+  const loadingText = document.getElementById('loading-text');
+  assets = await loadAssets((done, total) => { loadingText.textContent = `Loading the valley… ${done}/${total}`; });
+} catch (error) { console.warn('Asset loading failed, starting with placeholder set:', error); }
+const loadingOverlay = document.getElementById('loading');
+if (loadingOverlay) loadingOverlay.classList.add('hidden');
+
+const ground = buildTerrain(scene, assets), water = buildWater(scene);
+buildRoutes(scene, assets);
+const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
+const hud = createHud(), tide = createTide(scene), skiff = createSkiff(scene, assets), npcs = createNpcs(scene, assets), keys = Object.create(null);
 let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 90;
 const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
@@ -178,6 +187,7 @@ window.addEventListener('resize', resize);
 player.reset(SPAWN.x, SPAWN.z); player.snapCamera(camera);
 window.__game = {
   scene, camera, renderer, terrainHeight,
+  assets: { loaded: assets.loaded, failed: assets.failed },
   state() {
     const p = player.position, round = n => Math.round(n * 10) / 10, ranked = rankedUnlit();
     return { player: [round(p.x), round(p.y), round(p.z)], camera: camera.position.toArray().map(round), lit: lit.filter(Boolean).length,

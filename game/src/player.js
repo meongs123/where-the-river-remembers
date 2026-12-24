@@ -1,6 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SPAWN, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { riverZ, terrainHeight } from './terrain.js';
+import { cloneCharacter, findClip } from './assets.js';
+
+// KayKit characters face +Z at rest; the courier faces -Z at yaw 0. QC: flip to 0 if mirrored.
+const MODEL_YAW_OFFSET = Math.PI;
 
 const clamp = THREE.MathUtils.clamp;
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -37,22 +41,23 @@ function floorHeight(x, z) {
   return y;
 }
 
-export function createPlayer(scene, colliders = []) {
+export function createPlayer(scene, colliders = [], assets = null) {
   const group = new THREE.Group(); group.scale.setScalar(1.7); scene.add(group);
+  const body = new THREE.Group(); group.add(body);
   const cloak = material(0x078c83), cloakEdge = material(0x123e3e), teal = material(0x217b73), skin = material(0xc98962), hair = material(0x49342c), terracotta = material(0xa94e38), cream = material(0xe8d7b1), brown = material(0x68432e), dark = material(0x342a27), brass = material(0xc9944a, { metalness: 0.55, roughness: 0.38 });
-  part(group, new THREE.CylinderGeometry(1.12, 1.42, 3.25, 12, 1), cream, [0, 3.05, 0], [1, 1, 0.76]);
+  part(body, new THREE.CylinderGeometry(1.12, 1.42, 3.25, 12, 1), cream, [0, 3.05, 0], [1, 1, 0.76]);
   // Three overlapping, tapered back panels form a rounded cloak with a dark edge silhouette.
   const cloakArc = [-Math.PI * 0.59, Math.PI * 1.18];
   for (const [y, h, top, bottom] of [[3.85, 1.05, 0.92, 1.28], [2.92, 1.12, 1.24, 1.56], [2.05, 0.82, 1.53, 1.76]]) {
     const edge = new THREE.CylinderGeometry(top, bottom, h, 16, 1, true, ...cloakArc);
     const face = new THREE.CylinderGeometry(top - 0.08, bottom - 0.08, h * 0.94, 16, 1, true, ...cloakArc);
-    part(group, edge, cloakEdge, [0, y, 0.66], [1, 1, 0.82]);
-    part(group, face, cloak, [0, y, 0.72], [1, 1, 0.82]);
+    part(body, edge, cloakEdge, [0, y, 0.66], [1, 1, 0.82]);
+    part(body, face, cloak, [0, y, 0.72], [1, 1, 0.82]);
   }
   const hem = new THREE.CylinderGeometry(1.69, 1.78, 0.12, 16, 1, true, ...cloakArc);
-  part(group, hem, cream, [0, 1.63, 0.66], [1, 1, 0.82]);
-  part(group, new THREE.CylinderGeometry(1.12, 1.3, 0.48, 14), teal, [0, 4.55, 0.08], [1.13, 1, 0.82]);
-  const sway = new THREE.Group(); sway.position.set(0, 4.28, 0); group.add(sway);
+  part(body, hem, cream, [0, 1.63, 0.66], [1, 1, 0.82]);
+  part(body, new THREE.CylinderGeometry(1.12, 1.3, 0.48, 14), teal, [0, 4.55, 0.08], [1.13, 1, 0.82]);
+  const sway = new THREE.Group(); sway.position.set(0, 4.28, 0); body.add(sway);
   part(sway, new THREE.SphereGeometry(0.73, 14, 12), skin, [0, 1.38, 0], [0.82, 0.94, 0.78]);
   part(sway, new THREE.SphereGeometry(0.51, 12, 10), hair, [0, 1.88, 0.15], [0.9, 0.75, 0.85]);
   part(sway, new THREE.SphereGeometry(0.34, 12, 10), hair, [0, 2.12, 0.27], [0.9, 0.8, 0.9]);
@@ -85,7 +90,7 @@ export function createPlayer(scene, colliders = []) {
   lantern.add(new THREE.PointLight(0xffb653, 3.4, 48, 2));
   const legs = [];
   for (const x of [-0.47, 0.47]) {
-    const leg = new THREE.Group(); leg.position.set(x, 0.65, 0); group.add(leg); legs.push(leg);
+    const leg = new THREE.Group(); leg.position.set(x, 0.65, 0); body.add(leg); legs.push(leg);
     part(leg, new THREE.CylinderGeometry(0.24, 0.27, 1.05, 9), dark, [0, -0.05, 0], [1, 1, 1]);
     part(leg, boxGeo, brown, [0, -0.48, -0.18], [0.58, 0.34, 0.9]);
   }
@@ -104,7 +109,46 @@ export function createPlayer(scene, colliders = []) {
   plateCtx.fillStyle = '#f1dfb7'; plateCtx.font = 'bold 54px Georgia'; plateCtx.textAlign = 'center'; plateCtx.textBaseline = 'middle'; plateCtx.fillText('COURIER', 240, 61);
   const plateTexture = new THREE.CanvasTexture(plateCanvas); plateTexture.colorSpace = THREE.SRGBColorSpace;
   const nameplate = new THREE.Sprite(new THREE.SpriteMaterial({ map: plateTexture, transparent: true, depthTest: true, depthWrite: false }));
-  nameplate.position.set(0, 7.25, 0); nameplate.scale.set(3.8, 0.95, 1); nameplate.renderOrder = 5; group.add(nameplate);
+  nameplate.position.set(0, 4.05, 0); nameplate.scale.set(2.7, 0.68, 1); nameplate.renderOrder = 5; group.add(nameplate);
+  // Character model (KayKit Rogue_Hooded, 76 clips); the procedural body above is the fallback.
+  // Verified clip names from the GLB JSON: idle -> 'Idle', walk -> 'Walking_A', run -> 'Running_A'.
+  const character = assets ? cloneCharacter(assets, 'characters/Rogue_Hooded') : null;
+  let mixer = null, modelGroup = null;
+  const actions = {};
+  let currentActionName = null;
+  if (character) {
+    const box = new THREE.Box3().setFromObject(character.group);
+    const boxSize = box.getSize(new THREE.Vector3());
+    const modelScale = boxSize.y > 0 ? 3.45 / boxSize.y : 1;
+    character.group.scale.setScalar(modelScale);
+    character.group.position.y = -box.min.y * modelScale;
+    modelGroup = new THREE.Group();
+    modelGroup.add(character.group);
+    modelGroup.rotation.y = MODEL_YAW_OFFSET;
+    const handBone = character.group.getObjectByName('handslot.r') || character.group.getObjectByName('hand.r');
+    lantern.removeFromParent();
+    if (handBone) { handBone.add(lantern); lantern.position.set(0, 0, 0); lantern.scale.setScalar(0.5); }
+    else { modelGroup.add(lantern); lantern.position.set(0.85, 1.7, -0.25); lantern.scale.setScalar(0.8); }
+    group.add(modelGroup);
+    body.visible = false;
+    mixer = new THREE.AnimationMixer(character.group);
+    const clipFor = { idle: findClip(character.clips, ['Idle']), walk: findClip(character.clips, ['Walking_A', 'Walking_B', 'Walking_C', 'Walk']), run: findClip(character.clips, ['Running_A', 'Running_B', 'Run']) };
+    for (const [name, clip] of Object.entries(clipFor)) if (clip) actions[name] = mixer.clipAction(clip);
+    const start = actions.idle || actions.walk || actions.run;
+    if (start) { start.play(); currentActionName = start === actions.idle ? 'idle' : start === actions.walk ? 'walk' : 'run'; }
+  }
+  function setAction(name) {
+    if (!mixer) return;
+    const chosen = actions[name] ? name : (actions.idle ? 'idle' : (actions.walk ? 'walk' : 'run'));
+    if (!actions[chosen] || chosen === currentActionName) return;
+    const previous = currentActionName && actions[currentActionName];
+    if (previous) { previous.setEffectiveTimeScale(1); previous.fadeOut(0.18); }
+    const next = actions[chosen].reset();
+    next.setEffectiveTimeScale(1);
+    next.play();
+    next.fadeIn(0.18);
+    currentActionName = chosen;
+  }
   group.position.set(SPAWN.x, floorHeight(SPAWN.x, SPAWN.z), SPAWN.z);
   const velocity = new THREE.Vector2(), target = new THREE.Vector2();
   let walkPhase = 0, yaw = 0;
@@ -142,14 +186,21 @@ export function createPlayer(scene, colliders = []) {
     group.rotation.y = yaw;
     const distanceMoved = Math.hypot(p.x - oldX, p.z - oldZ);
     walkPhase += Math.min(distanceMoved * 0.45, dt * 14);
-    const moving = Math.min(1, actualSpeed / 18), bob = Math.sin(walkPhase * 2) * 0.08 * moving + Math.sin(walkPhase * 0.7) * 0.035;
-    sway.position.y = 4.28 + bob; sway.rotation.z = Math.sin(walkPhase) * 0.04 * moving;
-    legs.forEach((leg, i) => { leg.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.75 * moving; });
-    leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
-    shadow.material.opacity = 0.28 - Math.min(0.07, Math.abs(bob) * 0.4);
+    if (mixer) {
+      mixer.update(dt);
+      const desired = riding ? 'idle' : (actualSpeed >= 32 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
+      setAction(desired);
+      if (currentActionName === 'walk' || currentActionName === 'run') actions[currentActionName].setEffectiveTimeScale(clamp(actualSpeed / 26, 0.7, 1.9));
+    } else {
+      const moving = Math.min(1, actualSpeed / 18), bob = Math.sin(walkPhase * 2) * 0.08 * moving + Math.sin(walkPhase * 0.7) * 0.035;
+      sway.position.y = 4.28 + bob; sway.rotation.z = Math.sin(walkPhase) * 0.04 * moving;
+      legs.forEach((leg, i) => { leg.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.75 * moving; });
+      leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
+      shadow.material.opacity = 0.28 - Math.min(0.07, Math.abs(bob) * 0.4);
+    }
     const desired = new THREE.Vector3(p.x, p.y + 18.5, p.z + 48);
     camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, p.y + 7, p.z - 46);
   }
-  function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; shadow.material.opacity = 0.28; }
-  return { group, get position() { return group.position; }, get yaw() { return yaw; }, update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
+  function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; shadow.material.opacity = 0.28; if (mixer) setAction('idle'); }
+  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
 }

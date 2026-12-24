@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { riverZ, terrainHeight } from './terrain.js';
+import { placeModel } from './assets.js';
 
 const clamp = THREE.MathUtils.clamp;
 export const SKIFF_DOCKS = [
@@ -14,7 +15,7 @@ function makeMesh(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
 }
 
-export function createSkiff(scene) {
+export function createSkiff(scene, assets = null) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x70462e, roughness: 0.76 });
   const lightWood = new THREE.MeshStandardMaterial({ color: 0xa8794c, roughness: 0.74 });
   const darkWood = new THREE.MeshStandardMaterial({ color: 0x49352b, roughness: 0.82 });
@@ -42,6 +43,21 @@ export function createSkiff(scene) {
   oar.rotation.z = Math.PI / 2; oar.rotation.x = -0.22;
   makeMesh(boat, new THREE.BoxGeometry(0.18, 0.09, 0.78), lightWood, 4.08, 0.5, 0.2).rotation.z = 0.12;
 
+  if (assets) {
+    // Real rowboat model; if placed, the procedural hull stays built but hidden.
+    const boatModel = placeModel(assets, 'pirate/boat-row-large', skiff, { scale: 4.4, y: -1.15, ry: 0 });
+    if (boatModel) {
+      boat.visible = false;
+      // Stern lantern riding on the model hull: post, amber lamp, light.
+      makeMesh(skiff, new THREE.CylinderGeometry(0.075, 0.11, 1.4, 7), darkWood, 0, 1.7, 5.4);
+      const sternLamp = makeMesh(skiff, new THREE.OctahedronGeometry(0.27, 1), amber, 0, 2.4, 5.4);
+      sternLamp.userData.glow = true;
+      const sternLight = new THREE.PointLight(0xffaf50, 1.4, 16); sternLight.position.set(0, 2.4, 5.4); skiff.add(sternLight);
+      // Cargo crate rides inside the skiff group so it moves with the boat.
+      placeModel(assets, 'pirate/crate', skiff, { x: 0, y: -0.1, z: 3.2, height: 1.6, ry: 0.3 });
+    }
+  }
+
   const ringGeo = new THREE.TorusGeometry(3.6, 0.22, 8, 32);
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 1.8, roughness: 0.3, transparent: true, depthWrite: false });
   const postMat = new THREE.MeshStandardMaterial({ color: 0x68452e, roughness: 0.8 });
@@ -62,12 +78,20 @@ export function createSkiff(scene) {
   lctx.fillText('SKIFF', 256, 66);
   const labelTexture = new THREE.CanvasTexture(labelCanvas); labelTexture.colorSpace = THREE.SRGBColorSpace;
 
+  let dockDecks = 0;
   const docks = dockSpecs.map((spec, index) => {
     const group = new THREE.Group();
     const landY = terrainHeight(spec.x, spec.z), deckY = spec.bank === 'south' ? 2.9 : landY + 0.38;
     group.position.set(spec.x, deckY, spec.z); scene.add(group);
     const ring = makeMesh(group, ringGeo, ringMat, 0, 0.12, 0, 1, 1, 1); ring.rotation.x = -Math.PI / 2; ring.castShadow = false;
-    if (spec.bank === 'south') {
+    const deck = assets ? placeModel(assets, 'pirate/structure-platform-dock', group, { y: -3.3, height: 3.4, ry: 0 }) : null;
+    if (deck) {
+      dockDecks++;
+      // Deck model replaces the plank/sign-board boxes; ring, sign post, glow, light and label remain.
+      placeModel(assets, 'fantasy/lantern', group, { x: -3.6, y: 0, z: 1.9, height: 4.0 });
+      if (index % 2 === 0) placeModel(assets, 'pirate/barrel', group, { x: 4.4, y: 0, z: -1.6, height: 2.2 });
+      else placeModel(assets, 'pirate/crate', group, { x: 4.4, y: 0, z: -1.6, height: 2.0, ry: 0.4 });
+    } else if (spec.bank === 'south') {
       const plankMats = [wood, lightWood, darkWood];
       for (let i = -2; i <= 2; i++) makeMesh(group, new THREE.BoxGeometry(7.6, 0.24, 1.15), plankMats[(i + 2) % plankMats.length], 0, -0.08, i * 1.08);
       for (const x of [-3.35, 3.35]) for (const z of [-2.05, 2.05]) makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, 2.8, 7), postMat, x, -1.35, z);
@@ -178,5 +202,6 @@ export function createSkiff(scene) {
   }
   function disembarkAt(index, waterY) { const dock = docks[index]; splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null; }
   function reset(waterY) { targetDock = 1; lastWake = null; skiff.visible = true; const dock = docks[targetDock]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splash.forEach(item => { item.age = 99; item.mesh.visible = false; }); wakes.forEach(item => { item.age = 99; item.mesh.visible = false; }); }
+  console.info('[skiff] deck models:', dockDecks, '/', dockSpecs.length);
   return { group: skiff, docks, nearestDock, setRidingVisual, update, setDock, boardAt, disembarkAt, reset };
 }

@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { terrainHeight } from './terrain.js';
+import { placeModel } from './assets.js';
 
 export const colliders = [];
 const mats = {};
@@ -39,10 +40,27 @@ function lantern(parent, x, y, z, s = 1) {
 }
 function baseGroup(scene, landmark, height, verticalScale = 1) {
   const y = terrainHeight(landmark.x, landmark.z), g = new THREE.Group(); g.position.set(landmark.x, y, landmark.z); g.scale.y = verticalScale; scene.add(g);
-  glow(g, landmark.color, 0, 2, 0, 1.15, 13);
+  glow(g, landmark.color, 0, 2, 0, 1.15, Math.min(34, height * 0.5));
   return g;
 }
-function buildTower(g) {
+function buildTowerModel(g, assets) {
+  const main = placeModel(assets, 'pirate/tower-complete-large', g, { height: 50, ry: 0.4 });
+  if (!main) return false;
+  placeModel(assets, 'pirate/tower-complete-small', g, { x: -18, z: 11, height: 25, ry: -0.3 });
+  placeModel(assets, 'pirate/rocks-a', g, { x: 15, z: 13, height: 6, ry: 1.1 });
+  placeModel(assets, 'nature/rock_largeA', g, { x: -13, z: -10, height: 5, ry: 2.2 });
+  placeModel(assets, 'fantasy/lantern', g, { x: 12, z: 9, height: 4.6 });
+  placeModel(assets, 'fantasy/lantern', g, { x: -13, z: 8, height: 4.6 });
+  // Bell hung on a timber frame beside the tower: two posts, crossbar, bell with rim and clapper.
+  cyl(g, wood, 13.5, 5, -7, 0.35, 0.45, 10, 8); cyl(g, wood, 18.5, 5, -7, 0.35, 0.45, 10, 8);
+  box(g, wood, 16, 10, -7, 6.2, 0.7, 0.7);
+  cone(g, brass, 16, 6.8, -7, 2.6, 4.6, 12);
+  cyl(g, brass, 16, 4.6, -7, 2.9, 2.9, 0.8, 14);
+  mesh(g, unitSphere, brass, 16, 4.1, -7, 0.5, 0.5, 0.5);
+  return true;
+}
+function buildTower(g, updates, assets) {
+  if (assets && buildTowerModel(g, assets)) return;
   cyl(g, stone, 0, 12, 0, 8.4, 12, 24, 12); cyl(g, pale, 0, 24.5, 0, 7.7, 8.4, 1.3, 12);
   cyl(g, shadowStone, 0, 32, 0, 7.1, 7.6, 14, 12);
   // Four deep, arched belfry openings, framed by pale stone piers.
@@ -62,7 +80,30 @@ function buildTower(g) {
   for (let i = 0; i < 6; i++) box(g, pale, 14 + i * 2.2, 0.35 + i * 0.28, 0, 3, 0.7, 7, -0.14);
   lantern(g, -13, 0, 8, 1.1); lantern(g, 12, 0, 9, 1.1);
 }
-function buildWindmill(g, updates) {
+function buildHouseModel(parent, assets, { x = 0, z = 0, h = 11, ry = 0, tint, roof = true } = {}) {
+  const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = ry; parent.add(group);
+  const front = placeModel(assets, 'fantasy/wall-door', group, { z: h * 0.5, height: h, ry: Math.PI / 2, tint });
+  if (!front) return null;
+  placeModel(assets, 'fantasy/wall', group, { z: -h * 0.5, height: h, ry: Math.PI / 2, tint });
+  placeModel(assets, 'fantasy/wall-window-small', group, { x: h * 0.5, height: h, ry: 0, tint });
+  placeModel(assets, 'fantasy/wall-window-small', group, { x: -h * 0.5, height: h, ry: 0, tint });
+  if (roof) placeModel(assets, 'fantasy/roof', group, { y: h * 0.98, height: h * 0.62, ry: Math.PI / 2 });
+  return group;
+}
+function buildWindmillModel(g, updates, assets) {
+  placeModel(assets, 'pirate/tower-complete-small', g, { height: 34, ry: 0.3 });
+  const main = placeModel(assets, 'fantasy/windmill', g, { y: 13, height: 40, ry: Math.PI / 2 });
+  if (!main) return false;
+  buildHouseModel(g, assets, { x: -22, z: 5, h: 11, ry: 0.5 });
+  buildHouseModel(g, assets, { x: 22, z: -5, h: 10, ry: -0.8, tint: 0xffe2c4 });
+  for (let x = -30; x <= 30; x += 7.5) placeModel(assets, 'fantasy/fence', g, { x, z: 23, height: 3.1, ry: 0 });
+  placeModel(assets, 'fantasy/cart', g, { x: 13, z: 16, height: 2.7, ry: 0.8 });
+  placeModel(assets, 'fantasy/hedge', g, { x: -14, z: 16, height: 1.6, ry: 0.4 });
+  placeModel(assets, 'fantasy/hedge', g, { x: 16, z: 20, height: 1.6, ry: -0.3 });
+  return true;
+}
+function buildWindmill(g, updates, assets) {
+  if (assets && buildWindmillModel(g, updates, assets)) return;
   cyl(g, cream, 0, 15, 0, 6.4, 9, 30, 12); cyl(g, pale, 0, 30, 0, 7.2, 6.3, 1.4, 12);
   cone(g, mat('thatch', 0x9b7650), 0, 38, 0, 8.4, 15, 12); cyl(g, wood, 0, 31.8, 0, 8.1, 8.1, 0.65, 16);
   for (let i = 0; i < 12; i++) { const a = i * Math.PI * 2 / 12; cyl(g, wood, Math.sin(a) * 7.5, 33, Math.cos(a) * 7.5, 0.12, 0.12, 2.1, 6, a); }
@@ -86,7 +127,33 @@ function buildWindmill(g, updates) {
   }
   for (let i = 0; i < 7; i++) box(g, stone, -30 + i * 10, 1.3, 22, 10, 2.6 + (i % 2), 2.2);
 }
-function buildObservatory(g) {
+function buildObservatoryModel(g, assets) {
+  const house = buildHouseModel(g, assets, { h: 15, ry: 0.15, roof: false });
+  if (!house) return false;
+  // Smaller glass dome over the structure: faint cyan shell with brass equator and meridian ribs.
+  const dome = mesh(g, new THREE.SphereGeometry(11.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('glass', 0x9fd8d2, 0.12, { transparent: true, opacity: 0.35, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 15.2, 0);
+  dome.castShadow = false;
+  const ring = mesh(g, new THREE.TorusGeometry(11.5, 0.6, 10, 56), brass, 0, 15.4, 0); ring.rotation.x = Math.PI / 2; ring.castShadow = false;
+  const ribGeometry = new THREE.TorusGeometry(11.5, 0.35, 8, 32, Math.PI);
+  for (let i = 0; i < 8; i++) {
+    const rib = mesh(g, ribGeometry, brass, 0, 15.2, 0);
+    rib.castShadow = false;
+    rib.rotation.set(Math.PI / 2, 0, i * Math.PI / 8);
+  }
+  // Telescope: brass tube angled up out of the dome, dark eyepiece crowning it.
+  const tube = cyl(g, brass, 5, 25.5, 0, 1.05, 1.35, 17, 12); tube.rotation.z = -0.85;
+  const eyepiece = cyl(g, shadowStone, 11.8, 31.8, 0, 0.8, 0.8, 2.6, 10); eyepiece.rotation.z = -0.85;
+  cyl(g, wood, 0, 19.5, 0, 1.6, 1.6, 5, 10);
+  box(g, brass, -3.2, 22, 0, 2.6, 1.4, 0.9);
+  placeModel(assets, 'fantasy/banner-red', g, { x: -15, z: 9, height: 11, ry: 0.5 });
+  placeModel(assets, 'fantasy/lantern', g, { x: 13, z: 10, height: 4.6 });
+  placeModel(assets, 'fantasy/lantern', g, { x: -13, z: -8, height: 4.6 });
+  placeModel(assets, 'nature/stone_largeA', g, { x: 16, z: -9, height: 4.5, ry: 1.4 });
+  for (let x = -16; x <= 16; x += 8) placeModel(assets, 'fantasy/fence', g, { x, z: 17, height: 3.1, ry: -x * 0.02 });
+  return true;
+}
+function buildObservatory(g, updates, assets) {
+  if (assets && buildObservatoryModel(g, assets)) return;
   cyl(g, stone, 0, 1.6, 0, 18, 19, 3.2, 20); cyl(g, shadowStone, 0, 8, 0, 14, 16, 16, 20); cyl(g, pale, 0, 16.5, 0, 16.6, 14, 1.2, 20);
   // Pale glass dome: faint cyan shell over bold brass meridian ribs and equator.
   const dome = mesh(g, new THREE.SphereGeometry(16.2, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('glass', 0x9fd8d2, 0.12, { transparent: true, opacity: 0.35, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 17, 0);
@@ -106,7 +173,39 @@ function buildObservatory(g) {
   box(g, shadowStone, 0, 4.8, 14.2, 4, 8, 0.4); box(g, windowMat, 0, 6, 14.45, 1.4, 2.2, 0.15);
   for (const x of [-5, 5]) box(g, pale, x, 8, 14, 1, 15, 1);
 }
-function buildHarbor(g, updates) {
+function buildHarborModel(g, updates, assets) {
+  // Inlet basin disc, kept from the procedural layout.
+  mesh(g, new THREE.CylinderGeometry(34, 30, 0.28, 32), mat('pond', 0x326f73, 0.24, { metalness: 0.16, transparent: true, opacity: 0.88 }), -15, 0.25, -4, 1.3, 1, 0.78);
+  const docks = [];
+  for (const x of [-10, -24, -38]) docks.push(placeModel(assets, 'pirate/structure-platform-dock', g, { x, z: 0, height: 3.6, ry: 0 }));
+  if (docks.every(d => !d)) return false;
+  // Moored boats that bob on the water.
+  const boats = [
+    ['pirate/boat-row-large', { x: -16, z: -17, scale: 3.4, y: -0.9, ry: 0.6 }],
+    ['pirate/boat-row-small', { x: -31, z: 11, scale: 3.0, y: -0.9, ry: -0.5 }],
+    ['nature/canoe', { x: -6, z: 15, scale: 5.5, y: 0.1, ry: 1.2 }]
+  ];
+  boats.forEach(([key, opts], i) => {
+    const boat = placeModel(assets, key, g, { ...opts, y: 0.3 });
+    if (!boat) return;
+    const baseY = boat.position.y;
+    updates.push(t => { boat.position.y = baseY + Math.sin(t * 1.7 + i * 2) * 0.3; boat.rotation.z = Math.sin(t + i) * 0.02; });
+  });
+  buildHouseModel(g, assets, { x: 19, z: -3, h: 12.5, ry: -0.35 });
+  // Cargo cluster on the east bank.
+  placeModel(assets, 'pirate/crate', g, { x: 24, z: 13, height: 2.4, ry: 0.4 });
+  placeModel(assets, 'pirate/crate', g, { x: 27.5, z: 12, y: 2.3, height: 2.0 });
+  placeModel(assets, 'pirate/barrel', g, { x: 21, z: 16, height: 2.6 });
+  placeModel(assets, 'pirate/barrel', g, { x: -21, z: 13, height: 2.6 });
+  placeModel(assets, 'pirate/chest', g, { x: 15, z: 13, height: 2.0, ry: -0.6 });
+  placeModel(assets, 'pirate/bottle', g, { x: 24, z: 10.5, y: 2.35, height: 1.2 });
+  placeModel(assets, 'pirate/mast', g, { x: -29, z: -3, height: 21 });
+  placeModel(assets, 'pirate/flag', g, { x: -29, y: 14.5, z: -3, height: 6, ry: 0.4 });
+  for (const [x, z] of [[28, 12], [-29, 7], [10, 14]]) placeModel(assets, 'fantasy/lantern', g, { x, z, height: 4.8 });
+  return true;
+}
+function buildHarbor(g, updates, assets) {
+  if (assets && buildHarborModel(g, updates, assets)) return;
   // Inlet basin and pier extending toward the western water.
   mesh(g, new THREE.CylinderGeometry(34, 30, 0.28, 32), mat('pond', 0x326f73, 0.24, { metalness: 0.16, transparent: true, opacity: 0.88 }), -15, 0.25, -4, 1.3, 1, 0.78);
   for (let i = 0; i < 10; i++) {
@@ -128,7 +227,40 @@ function buildHarbor(g, updates) {
   for (const [x, z] of [[-29, -2], [27, -12], [30, 12]]) { cyl(g, wood, x, 8, z, 0.35, 0.48, 16, 7); lantern(g, x, 8, z, 1.1); }
   for (let i = 0; i < 4; i++) { box(g, lightWood, 21 + (i % 2) * 3, 1.5 + Math.floor(i / 2) * 2.5, 13, 2.5, 2.4, 2.2); cyl(g, wood, -21 + i * 3, 2, 13, 1.2, 1.2, 4, 10); }
 }
-function buildMarket(g) {
+function buildMarketModel(g, assets) {
+  const stalls = [
+    placeModel(assets, 'fantasy/stall-green', g, { x: -20, z: -3, height: 12.5, ry: 0 }),
+    placeModel(assets, 'fantasy/stall-red', g, { x: 0, z: 1, height: 13, ry: 0 }),
+    placeModel(assets, 'fantasy/stall-green', g, { x: 20, z: -3, height: 12.5, tint: 0xffe0b8, ry: 0 })
+  ];
+  if (stalls.every(s => !s)) return false;
+  placeModel(assets, 'fantasy/stall', g, { x: 0, z: 8.5, height: 3.4, ry: Math.PI / 2 });
+  placeModel(assets, 'fantasy/cart', g, { x: 25, z: 11, height: 2.8, ry: -0.7 });
+  placeModel(assets, 'fantasy/fountain-center', g, { x: 0, z: 19, scale: 8, y: 0.08 });
+  placeModel(assets, 'fantasy/banner-green', g, { x: -28, z: -7, height: 11, ry: 0.4 });
+  placeModel(assets, 'fantasy/banner-red', g, { x: 28, z: -7, height: 11, ry: -0.4 });
+  // Goods scattered around the stalls.
+  placeModel(assets, 'pirate/crate', g, { x: -12, z: 7, height: 2.4, ry: 0.3 });
+  placeModel(assets, 'pirate/barrel', g, { x: -9.5, z: 8, height: 2.6 });
+  placeModel(assets, 'pirate/crate', g, { x: 12, z: 7, height: 2.4, ry: -0.4 });
+  placeModel(assets, 'pirate/barrel', g, { x: 9.5, z: 8.5, height: 2.6 });
+  placeModel(assets, 'pirate/chest', g, { x: 20, z: 6, height: 2.0, ry: 0.8 });
+  placeModel(assets, 'pirate/bottle', g, { x: -12, z: 7, y: 2.35, height: 1.2 });
+  placeModel(assets, 'pirate/bottle', g, { x: 12, z: 7, y: 2.35, height: 1.2 });
+  // Ember braziers: brass cylinder and emissive icosahedron, kept from the procedural set.
+  for (const x of [-17, 0, 17]) {
+    cyl(g, brass, x, 2.2, -9, 1.3, 1.5, 3.5, 9);
+    const ember = mesh(g, new THREE.IcosahedronGeometry(1, 1), mat(`ember${x}`, 0xff8b39, 0.4, { emissive: 0xff4c16, emissiveIntensity: 2.1 }), x, 4.4, -9, 1.3, 1.5, 1.3);
+    glowMats.push(ember);
+  }
+  // A dipped string of warm bulbs across the stalls.
+  for (let i = 0; i < 7; i++) lantern(g, -25 + i * 8, 16 - Math.sin(i / 6 * Math.PI) * 3, -9, 0.48);
+  placeModel(assets, 'fantasy/hedge', g, { x: -24, z: 14, height: 1.6, ry: 0.2 });
+  placeModel(assets, 'fantasy/hedge', g, { x: 24, z: 16, height: 1.6, ry: -0.2 });
+  return true;
+}
+function buildMarket(g, updates, assets) {
+  if (assets && buildMarketModel(g, assets)) return;
   const stripe = [0xb85f43, 0xe7d3aa, 0xc47a4c, 0xf0dfbd];
   for (let s = 0; s < 3; s++) {
     const x = (s - 1) * 17, z = s === 1 ? 1 : -3;
@@ -149,13 +281,31 @@ function nearRoute(x, z, route, threshold) {
   for (let i = 1; i < route.length; i++) { const a = route[i - 1], b = route[i], dx = b.x - a.x, dz = b.z - a.z; const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1); if (Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < threshold) return true; }
   return false;
 }
-function buildTree(scene, x, z, r, h, autumn, rand) {
+const TREE_KEYS = ['nature/tree_oak', 'nature/tree_default', 'nature/tree_tall', 'nature/tree_pineTallA_detailed', 'nature/tree_pineRoundA', 'fantasy/tree', 'fantasy/tree-high-round'];
+function buildTree(scene, x, z, r, h, autumn, rand, assets) {
+  if (assets) {
+    const key = TREE_KEYS[Math.floor(rand() * TREE_KEYS.length)];
+    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0xaed69a : undefined);
+    if (placeModel(assets, key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint })) return;
+  }
   const y = terrainHeight(x, z), group = new THREE.Group(); group.position.set(x, y, z); group.rotation.z = (rand() - 0.5) * 0.2; scene.add(group);
   cyl(group, mat('bark', 0x64452f), 0, h * 0.34, 0, r * 0.34, r * 0.52, h * 0.72, 7, rand() * 0.5);
   const greens = autumn ? [0xb87543, 0xd18a4e] : [0x346b4e, 0x50815a];
   for (let i = 0; i < 4; i++) { const s = r * (0.85 + rand() * 0.15); mesh(group, unitSphere, mat(`leaf-${greens[i % 2]}`, greens[i % 2]), (rand() - 0.5) * r * 0.7, h * (0.56 + i * 0.085), (rand() - 0.5) * r * 0.7, s * (0.85 + rand() * 0.2), s * (0.8 + rand() * 0.18), s * (0.85 + rand() * 0.2)); }
 }
-function buildWell(scene, x, z, ry) {
+function buildWell(scene, x, z, ry, assets) {
+  if (assets) {
+    const wy = terrainHeight(x, z);
+    const fountain = placeModel(assets, 'fantasy/fountain-center', scene, { x, y: terrainHeight(x, z) + 0.05, z, scale: 5, ry });
+    if (fountain) {
+      const cos = Math.cos(ry), sin = Math.sin(ry);
+      // World offsets of the local lantern/sign positions, rotated by ry around Y.
+      placeModel(assets, 'fantasy/lantern', scene, { x: x + 3.2 * cos + 0.9 * sin, y: wy, z: z - 3.2 * sin + 0.9 * cos, height: 4 });
+      placeModel(assets, 'nature/sign', scene, { x: x - 3.2 * cos + 0.5 * sin, y: wy, z: z + 3.2 * sin + 0.5 * cos, height: 3.6 });
+      colliders.push({ x, z, r: 3 });
+      return;
+    }
+  }
   const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
   const ring = mesh(g, cachedGeometry('wellRing', () => new THREE.TorusGeometry(2.35, 0.55, 9, 20)), stone, 0, 0.8, 0);
   ring.rotation.x = Math.PI / 2; ring.castShadow = false;
@@ -171,7 +321,16 @@ function buildWell(scene, x, z, ry) {
   for (let i = before; i < g.children.length; i++) g.children[i].castShadow = false;
   colliders.push({ x, z, r: 3 });
 }
-function buildCottage(scene, x, z, variant, rand) {
+function buildCottage(scene, x, z, variant, rand, assets) {
+  if (assets) {
+    const g = new THREE.Group(); g.position.set(x, terrainHeight(x, z), z); g.rotation.y = rand() * Math.PI * 2; scene.add(g);
+    buildHouseModel(g, assets, { h: 10.5 + rand() * 2.5, ry: 0, tint: [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc][variant] });
+    placeModel(assets, 'fantasy/fence', g, { x: -7, z: 6, height: 2.9, ry: 0.3 });
+    placeModel(assets, 'fantasy/hedge', g, { x: 7, z: 5, height: 1.5 });
+    placeModel(assets, 'fantasy/lantern', g, { x: 5.5, z: 7, height: 4.2 });
+    colliders.push({ x, z, r: 9 });
+    return;
+  }
   const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rand() * Math.PI * 2; g.scale.setScalar(0.82); scene.add(g);
   const w = 9 + rand() * 3.5, d = 7 + rand() * 2.5, h = 5.5 + rand() * 1.8;
   box(g, stone, 0, 0.8, 0, w + 1, 1.6, d + 1); box(g, mat(`cottage${variant}`, [0xc6a77d, 0xb8c2a0, 0xd2b58e, 0xb68b71, 0xc7c1a7, 0x9fb4a7][variant]), 0, h / 2 + 1.4, 0, w, h, d);
@@ -185,7 +344,7 @@ function buildCottage(scene, x, z, variant, rand) {
   box(g, lightWood, 0, 4.4, d / 2 + 2, 7, 0.35, 4.2);
   colliders.push({ x, z, r: Math.max(w, d) * 0.68 });
 }
-function buildDressing(scene, updates) {
+function buildDressing(scene, updates, assets) {
   const rand = seeded();
   let planted = 0, tries = 0;
   while (planted < 55 && tries++ < 1200) {
@@ -193,19 +352,24 @@ function buildDressing(scene, updates) {
     if (Math.abs(z - riverZ(x)) < 66 || nearRoute(x, z, LOW_CAUSEWAY_ROUTE, 40) || nearRoute(x, z, HIGH_TERRACE_ROUTE, 40)) continue;
     if (Math.hypot(x, z - 118) < 30 || (z > 50 && z < 210 && Math.abs(x) < 145) || (z < 135 && z > -220 && Math.abs(x) < 72)) continue;
     if (LANDMARKS.some(p => Math.hypot(x - p.x, z - p.z) < 58)) continue;
-    const r = 4 + rand() * 2.5, h = 10 + rand() * 7; buildTree(scene, x, z, r, Math.min(17.9, h), rand() < 0.18, rand);
+    const r = 4 + rand() * 2.5, h = 10 + rand() * 7; buildTree(scene, x, z, r, Math.min(17.9, h), rand() < 0.18, rand, assets);
     planted++;
   }
   const homes = [[-330,-70],[-250,-5],[-78,18],[82,10],[335,-95],[90,220]];
   // Distinct midground silhouettes frame the fork without crowding its center.
-  for (const [x, z, r, h] of [[-178,-18,7,16], [188,-32,7,16], [-218,-106,6,13], [220,-128,6,14], [-82,-176,5,12], [86,-196,5,13]]) buildTree(scene, x, z, r, h, false, rand);
+  for (const [x, z, r, h] of [[-178,-18,7,16], [188,-32,7,16], [-218,-106,6,13], [220,-128,6,14], [-82,-176,5,12], [86,-196,5,13]]) buildTree(scene, x, z, r, h, false, rand, assets);
   const shrubMat = mat('midgroundShrub', 0x557650), shrubLight = mat('midgroundShrubLight', 0x71885b);
   for (const [x, z] of [[-160,-8],[164,-12],[-205,-80],[205,-90],[-92,-145],[96,-174]]) {
+    if (assets) {
+      placeModel(assets, 'nature/plant_bushLarge', scene, { x, y: terrainHeight(x, z), z, height: 3.6 });
+      placeModel(assets, 'nature/plant_bush', scene, { x: x + 2.6, y: terrainHeight(x + 2.6, z - 0.8), z: z - 0.8, height: 2.6 });
+      continue;
+    }
     const y = terrainHeight(x, z);
     mesh(scene, unitSphere, shrubMat, x, y + 1.4, z, 4.2, 1.8, 3.2);
     mesh(scene, unitSphere, shrubLight, x + 2.2, y + 1.25, z - 0.8, 2.7, 1.5, 2.3);
   }
-  homes.forEach(([x,z], i) => buildCottage(scene, x, z, i, rand));
+  homes.forEach(([x,z], i) => buildCottage(scene, x, z, i, rand, assets));
   // Fork marker near spawn; split arrow boards point down each branch.
   const y = terrainHeight(-20, 104), post = new THREE.Group(); post.position.set(-20, y, 104); scene.add(post);
   cyl(post, wood, 0, 5.5, 0, 0.52, 0.68, 11, 8);
@@ -217,11 +381,23 @@ function buildDressing(scene, updates) {
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); sign.position.set(x, 7.5, 0.34); sign.scale.set(7.2, 1.8, 1); post.add(sign);
   }
   // Stone well waymarkers beside the fork, mid-terrace and the harbor approach.
-  for (const [wx, wz, wry] of [[14, 96, 0.5], [92, 2, -0.8], [-196, 78, 1.15]]) buildWell(scene, wx, wz, wry);
+  for (const [wx, wz, wry] of [[14, 96, 0.5], [92, 2, -0.8], [-196, 78, 1.15]]) buildWell(scene, wx, wz, wry, assets);
+  if (assets) placeModel(assets, 'nature/sign', scene, { x: -14, y: terrainHeight(-14, 110), z: 110, height: 3.4, ry: 0.4 });
   // Low timber fences trace exposed segments of the upper terrace trail.
   for (let i = 5; i < HIGH_TERRACE_ROUTE.length - 1; i++) {
     const a = HIGH_TERRACE_ROUTE[i], b = HIGH_TERRACE_ROUTE[i + 1], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), nx = dz / len, nz = -dx / len;
     const ax = a.x + nx * 6, az = a.z + nz * 6, bx = b.x + nx * 6, bz = b.z + nz * 6;
+    if (assets) {
+      // Fence models spaced along the offset segment instead of posts and planks.
+      const count = Math.max(1, Math.round(len / 7));
+      let placedAll = true;
+      for (let s = 0; s < count; s++) {
+        const t = (s + 0.5) / count, px = THREE.MathUtils.lerp(ax, bx, t), pz = THREE.MathUtils.lerp(az, bz, t);
+        if (!placeModel(assets, 'fantasy/fence', scene, { x: px, y: terrainHeight(px, pz) - 0.2, z: pz, height: 3.0, ry: -Math.atan2(dz, dx) })) { placedAll = false; break; }
+      }
+      if (placedAll) continue;
+      // A model was missing: fall back to the procedural planks for this segment.
+    }
     for (const t of [0, 1]) { const px = t ? bx : ax, pz = t ? bz : az; cyl(scene, wood, px, terrainHeight(px, pz) + 1.1, pz, 0.27, 0.34, 2.2, 7); }
     const segments = Math.max(1, Math.ceil(len / 5));
     for (let s = 0; s < segments; s++) {
@@ -232,12 +408,12 @@ function buildDressing(scene, updates) {
     }
   }
 }
-export function buildLandmarks(scene) {
+export function buildLandmarks(scene, assets = null) {
   colliders.length = 0; const updates = [], beaconsByLandmark = [], targets = [], builders = [buildTower, buildWindmill, buildObservatory, buildHarbor, buildMarket];
-  const heights = [64, 68, 80, 48, 48], verticalScales = [1.12, 1.46, 1.65, 1, 1];
+  const heights = [64, 68, 80, 48, 48], verticalScales = [1, 1, 1, 1, 1];
   LANDMARKS.forEach((p, i) => {
     const g = baseGroup(scene, p, heights[i], verticalScales[i]); beaconsByLandmark.push(g.children.find(o => o.userData.beacon));
-    builders[i](g, updates); colliders.push({ x: p.x, z: p.z, r: i === 2 ? 17 : 18 });
+    builders[i](g, updates, assets); colliders.push({ x: p.x, z: p.z, r: i === 2 ? 17 : 18 });
     const marker = new THREE.Group(); marker.position.set(p.x, terrainHeight(p.x, p.z) + 0.12, p.z); scene.add(marker);
     const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xffbd4f, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.15, 2.42, 40), ringMaterial); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 4; marker.add(ring);
@@ -246,7 +422,7 @@ export function buildLandmarks(scene) {
     pillar.position.y = 11; pillar.renderOrder = 4; marker.add(pillar);
     marker.visible = false; targets.push({ marker, ring, pillar, completed: false });
   });
-  buildDressing(scene, updates);
+  buildDressing(scene, updates, assets);
   const beacons = []; scene.traverse(o => { if (o.userData.beacon) beacons.push(o); });
   function setTargets(nextIndex, thenIndex) {
     targets.forEach((target, index) => {

@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { terrainHeight } from './terrain.js';
+import { cloneCharacter, findClip } from './assets.js';
 
 const geos = {
   robe: new THREE.CylinderGeometry(0.35, 0.65, 4.2, 8),
@@ -29,7 +30,7 @@ function nameplate(name) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
-  sp.scale.set(11, 2.2, 1);
+  sp.scale.set(9.5, 1.9, 1);
   sp.renderOrder = 5;
   return sp;
 }
@@ -46,39 +47,72 @@ function emoteBubble() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
-  sp.scale.set(1.4, 1.4, 1);
+  sp.scale.set(2.0, 2.0, 1);
   sp.visible = false;
   sp.renderOrder = 5;
   return sp;
 }
 const COLORS = ['rust', 'sage', 'plum', 'ochre', 'slate', 'teal', 'plum', 'sage'];
 const HATS = ['cone', 'cyl', 'cone', 'cone', 'cyl', 'cone', 'cyl', 'cone'];
-function buildNpc(name, x, z) {
-  const color = COLORS[buildNpc.i % COLORS.length]; buildNpc.i++;
+// Subtle near-white tints so 8 NPCs of the same KayKit model read as a crowd, not a clone.
+const TINTS = [0xffffff, 0xffd9b0, 0xbfe3ff, 0xffc4c4, 0xd8ffc4, 0xe6d0ff, 0xfff3b0, 0xc4fff4];
+const NPC_MODEL_KEYS = ['characters/Mage', 'characters/Barbarian'];
+function buildNpc(name, x, z, index, assets) {
   const group = new THREE.Group();
-  const robe = new THREE.Mesh(geos.robe, mat(color));
-  robe.position.y = 2.1; group.add(robe);
-  const head = new THREE.Mesh(geos.head, mat('skin'));
-  head.position.y = 4.7; group.add(head);
-  const hat = new THREE.Mesh(geos[HATS[buildNpc.j % HATS.length]], mat(HATS[buildNpc.j % HATS.length] === 'cone' ? 'straw' : 'hat'));
-  buildNpc.j++;
-  hat.position.y = HATS[buildNpc.j % HATS.length] === 'cone' ? 5.4 : 5.35;
-  group.add(hat);
-  const satchel = new THREE.Mesh(geos.satchel, mat('leather'));
-  satchel.position.set(0.55, 2.4, 0.25);
-  satchel.rotation.z = -0.2;
-  group.add(satchel);
-  group.traverse(o => { o.castShadow = false; });
+  const character = assets ? cloneCharacter(assets, NPC_MODEL_KEYS[index % 2]) : null;
+  let mixer = null;
+  const actions = {};
+  if (character) {
+    // KayKit model: normalize to 5.0 world units, feet at group origin (group has no scale).
+    const box = new THREE.Box3().setFromObject(character.group);
+    const size = box.getSize(new THREE.Vector3());
+    const s = size.y > 0 ? 5.0 / size.y : 1;
+    character.group.scale.setScalar(s);
+    character.group.position.y = -box.min.y * s;
+    const modelRoot = new THREE.Group();
+    modelRoot.rotation.y = Math.PI; // courier facing convention: group.rotation.y = atan2(-vx, -vz) in update
+    modelRoot.add(character.group);
+    group.add(modelRoot);
+    // Per-NPC tint: clone shared materials once, multiply color.
+    const tint = new THREE.Color(TINTS[index % TINTS.length]);
+    const clonedMats = new Map();
+    character.group.traverse(o => {
+      if (!o.isMesh) return;
+      if (!clonedMats.has(o.material)) clonedMats.set(o.material, o.material.clone());
+      o.material = clonedMats.get(o.material);
+    });
+    for (const m of clonedMats.values()) m.color.multiply(tint);
+    // cloneCharacter already sets castShadow/receiveShadow on model meshes.
+    mixer = new THREE.AnimationMixer(character.group);
+    const idle = findClip(character.clips, ['Idle']);
+    const walk = findClip(character.clips, ['Walking_A', 'Walking_B', 'Walk']);
+    if (idle) { actions.idle = mixer.clipAction(idle); actions.idle.play(); }
+    if (walk) { actions.walk = mixer.clipAction(walk); actions.walk.setEffectiveTimeScale(0.55); }
+  } else {
+    // Procedural fallback when no model is available.
+    const robe = new THREE.Mesh(geos.robe, mat(COLORS[index % COLORS.length]));
+    robe.position.y = 2.1; group.add(robe);
+    const head = new THREE.Mesh(geos.head, mat('skin'));
+    head.position.y = 4.7; group.add(head);
+    const hat = new THREE.Mesh(geos[HATS[index % HATS.length]], mat(HATS[index % HATS.length] === 'cone' ? 'straw' : 'hat'));
+    hat.position.y = HATS[index % HATS.length] === 'cone' ? 5.4 : 5.35;
+    group.add(hat);
+    const satchel = new THREE.Mesh(geos.satchel, mat('leather'));
+    satchel.position.set(0.55, 2.4, 0.25);
+    satchel.rotation.z = -0.2;
+    group.add(satchel);
+    group.traverse(o => { o.castShadow = false; });
+  }
   const plate = nameplate(name);
-  plate.position.set(0, 7.2, 0);
+  plate.position.set(0, 6.1, 0);
   group.add(plate);
   const emote = emoteBubble();
-  emote.position.set(0, 8.4, 0);
+  emote.position.set(0, 7.3, 0);
   group.add(emote);
   group.position.set(x, 0, z);
-  return { group, emote, x, z };
+  return { group, emote, mixer, actions, hasModel: Boolean(character) };
 }
-export function createNpcs(scene) {
+export function createNpcs(scene, assets = null) {
   const anchors = [
     { x: 225, z: 72, offsets: [[-14, 10], [-5, 13], [6, 11], [15, 8], [0, -12]],
       names: ['Mira · lantern oil', 'Tomas · rope', 'Sella · paper boats', 'Bram · embers', 'Ivo · nets'] },
@@ -86,12 +120,15 @@ export function createNpcs(scene) {
       names: ['Ana · tea', 'Pell · maps', 'Runa · bells'] },
   ];
   const npcs = [];
+  let index = 0;
   for (const a of anchors) for (let i = 0; i < a.offsets.length; i++) {
     const x = a.x + a.offsets[i][0], z = a.z + a.offsets[i][1];
-    const { group, emote } = buildNpc(a.names[i], x, z);
-    scene.add(group);
-    const npc = {
-      group, emote,
+    const built = buildNpc(a.names[i], x, z, index++, assets);
+    scene.add(built.group);
+    npcs.push({
+      group: built.group, emote: built.emote,
+      mixer: built.mixer, actions: built.actions, current: built.actions.idle ? 'idle' : null,
+      hasModel: built.hasModel,
       home: new THREE.Vector2(x, z),
       pos: new THREE.Vector2(x, z),
       target: new THREE.Vector2(x, z),
@@ -102,8 +139,7 @@ export function createNpcs(scene) {
       emoteCd: 7 + Math.random() * 5,
       emoteOn: 0,
       bobPhase: Math.random() * Math.PI * 2,
-    };
-    npcs.push(npc);
+    });
   }
   function update(t, dt) {
     for (const n of npcs) {
@@ -140,11 +176,25 @@ export function createNpcs(scene) {
           n.target.set(n.home.x + Math.cos(ang) * r, n.home.y + Math.sin(ang) * r);
         }
       }
+      if (n.mixer) {
+        n.mixer.update(dt);
+        const desired = n.state === 'move' && n.actions.walk ? 'walk' : 'idle';
+        if (n.actions[desired] && n.current !== desired) {
+          const prev = n.current ? n.actions[n.current] : null;
+          if (prev) { prev.setEffectiveTimeScale(1); prev.fadeOut(0.2); }
+          const next = n.actions[desired].reset();
+          if (desired === 'walk') next.setEffectiveTimeScale(0.55);
+          next.play();
+          next.fadeIn(0.2);
+          n.current = desired;
+        }
+      }
       if (vx !== 0 || vz !== 0) {
         n.group.rotation.y = Math.atan2(-vx, -vz);
       }
+      // Modeled NPCs sit exactly on the terrain; the vertical bob is only for the procedural fallback.
       const y = terrainHeight(n.pos.x, n.pos.y);
-      n.group.position.set(n.pos.x, y + Math.sin(t * 2 + n.bobPhase) * 0.12, n.pos.y);
+      n.group.position.set(n.pos.x, n.hasModel ? y : y + Math.sin(t * 2 + n.bobPhase) * 0.12, n.pos.y);
     }
   }
   return { update };
