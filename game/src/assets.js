@@ -130,6 +130,79 @@ export function placeModel(assets, key, parent, opts = {}) {
   return clone;
 }
 
+// ---- Instanced model batches --------------------------------------------------
+// Replaces N cloned groups with one InstancedMesh per placement group. Placement
+// math mirrors placeModel exactly: same height/scale factor, same y drop by the
+// baked bbox min.y, same ry. Static props only - never use for animated things.
+export function mergeGeometries(geoms) {
+  if (geoms.length === 1) return geoms[0];
+  const converted = geoms.map(g => g.index ? g.toNonIndexed() : g);
+  const attrs = Object.keys(converted[0].attributes);
+  for (const g of converted) for (const a of attrs) if (!g.attributes[a]) throw new Error(`mergeGeometries: attribute '${a}' missing`);
+  const counts = converted.map(g => g.attributes.position.count);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const out = new THREE.BufferGeometry();
+  for (const name of attrs) {
+    const template = converted[0].attributes[name], item = template.itemSize;
+    const arr = new template.array.constructor(total * item);
+    let offset = 0;
+    converted.forEach((g, i) => { arr.set(g.attributes[name].array, offset); offset += counts[i] * item; });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, item));
+  }
+  converted.forEach((g, i) => { if (g !== geoms[i]) g.dispose(); });
+  return out;
+}
+const modelBakeCache = new Map();
+function bakeModel(assets, key) {
+  if (modelBakeCache.has(key)) return modelBakeCache.get(key);
+  const root = assets.models.get(key).scene;
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root); // same box math placeModel uses
+  const size = box.getSize(new THREE.Vector3());
+  // Group baked node geometries by material: known models are single-material, but keep
+  // it generic - one InstancedMesh per material. Attribute sets that disagree split too.
+  const groups = new Map();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld); // node transform baked in; root's own matrix included, matching box space
+    const sig = Object.keys(g.attributes).sort().join(',') + '|' + o.material.uuid;
+    if (!groups.has(sig)) groups.set(sig, { material: o.material, geos: [] });
+    groups.get(sig).geos.push(g);
+  });
+  const bake = { box, size, parts: [...groups.values()].map(p => ({ geo: mergeGeometries(p.geos), material: p.material })) };
+  modelBakeCache.set(key, bake);
+  return bake;
+}
+export function placeModelBatch(assets, key, parent, placements, opts = {}) {
+  if (!assets || !assets.models || !parent || !placements || !placements.length) return null;
+  if (!assets.models.has(key)) return null;
+  const { box, size, parts } = bakeModel(assets, key);
+  const flat = size.y < 0.05;
+  const castShadow = opts.shadow !== false;
+  const up = new THREE.Vector3(0, 1, 0);
+  const q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), m4 = new THREE.Matrix4();
+  const created = [];
+  for (const part of parts) {
+    let mat = part.material;
+    if (mat.metalness > 0.15) { mat.metalness = 0; mat.roughness = Math.max(mat.roughness ?? 0.9, 0.85); } // same fix as placeModel
+    if (opts.tint) { mat = mat.clone(); mat.color.multiply(new THREE.Color(opts.tint)); }
+    const mesh = new THREE.InstancedMesh(part.geo, mat, placements.length);
+    placements.forEach((p, i) => {
+      const s = flat ? (p.scale || p.height || 1) : (size.y > 0 ? (p.height != null ? p.height : (p.scale || 1)) / size.y : 1);
+      q.setFromAxisAngle(up, p.ry || 0); sv.setScalar(s);
+      pv.set(p.x || 0, (p.y || 0) - box.min.y * s, p.z || 0);
+      mesh.setMatrixAt(i, m4.compose(pv, q, sv));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; // instances span the world; avoid per-IM culling mistakes
+    mesh.castShadow = castShadow; mesh.receiveShadow = castShadow;
+    parent.add(mesh);
+    created.push(mesh);
+  }
+  return created.length === 1 ? created[0] : created;
+}
+
 export function cloneCharacter(assets, key) {
   if (!assets || !assets.models) return null;
   const entry = assets.models.get(key);

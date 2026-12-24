@@ -119,12 +119,19 @@ export function createSkiff(scene, assets = null) {
   const laneXs = [];
   for (let x = -260; x <= 140; x += 40) laneXs.push(x);
   laneXs.push(160);
+  // Hulls instanced: one base + one top per lamp color (the per-buoy PointLight still
+  // needs a group parent, so the light rides its own tiny group). Bobbing refreshes
+  // the instance matrices each frame with the exact old motion.
+  const goldIdx = [], cyanIdx = [];
+  laneXs.forEach((x, i) => (i % 2 ? goldIdx : cyanIdx).push(i));
+  const buoyBaseIM = new THREE.InstancedMesh(buoyGeo, darkWood, laneXs.length);
+  const buoyGoldIM = new THREE.InstancedMesh(buoyTopGeo, gold, goldIdx.length);
+  const buoyCyanIM = new THREE.InstancedMesh(buoyTopGeo, cyan, cyanIdx.length);
+  for (const im of [buoyBaseIM, buoyGoldIM, buoyCyanIM]) { im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; scene.add(im); }
   laneXs.forEach((x, i) => {
-    const z = riverZ(x) + 18, mat = i % 2 ? gold : cyan, buoy = new THREE.Group(); scene.add(buoy);
-    const base = makeMesh(buoy, buoyGeo, darkWood, 0, 0, 0, 0.75, 0.7, 0.75); base.castShadow = false;
-    const top = makeMesh(buoy, buoyTopGeo, mat, 0, 0.5, 0, 1, 0.8, 1); top.castShadow = false;
+    const z = riverZ(x) + 18, buoy = new THREE.Group(); scene.add(buoy);
     const halo = new THREE.PointLight(i % 2 ? 0xffb04b : 0x19e4e0, 0.8, 8); halo.position.y = 0.45; buoy.add(halo);
-    buoys.push({ group: buoy, x, z, phase: i * 0.83 });
+    buoys.push({ group: buoy, x, z, phase: i * 0.83, index: i, gold: i % 2 === 1, goldSlot: i % 2 ? goldIdx.indexOf(i) : -1, cyanSlot: i % 2 ? -1 : cyanIdx.indexOf(i) });
   });
 
   const wakeGeo = new THREE.RingGeometry(0.72, 1, 20);
@@ -170,7 +177,18 @@ export function createSkiff(scene, assets = null) {
       dock.label.scale.set(near ? 13.5 * labelPulse : 9.5, near ? 3.4 * labelPulse : 2.4, 1);
       dock.label.material.opacity = near ? 1 : 0.75;
     });
-    buoys.forEach(b => { b.group.position.set(b.x, waterY + 0.38 + Math.sin(t * 2.2 + b.phase) * 0.12, b.z); });
+    const buoyM = new THREE.Matrix4(), bq = new THREE.Quaternion(), bsv = new THREE.Vector3(), bpv = new THREE.Vector3();
+    buoys.forEach(b => {
+      const y = waterY + 0.38 + Math.sin(t * 2.2 + b.phase) * 0.12;
+      b.group.position.set(b.x, y, b.z); // halo light rides the bob
+      bpv.set(b.x, y, b.z); bsv.set(0.75, 0.7, 0.75);
+      buoyBaseIM.setMatrixAt(b.index, buoyM.compose(bpv, bq, bsv));
+      bpv.y += 0.5; bsv.set(1, 0.8, 1);
+      (b.gold ? buoyGoldIM : buoyCyanIM).setMatrixAt(b.gold ? b.goldSlot : b.cyanSlot, buoyM.compose(bpv, bq, bsv));
+    });
+    buoyBaseIM.instanceMatrix.needsUpdate = true;
+    buoyGoldIM.instanceMatrix.needsUpdate = true;
+    buoyCyanIM.instanceMatrix.needsUpdate = true;
     const dock = docks[targetDock];
     if (riding) {
       skiff.position.set(playerPos.x, waterY + Math.sin(t * 2.1) * 0.09, playerPos.z);

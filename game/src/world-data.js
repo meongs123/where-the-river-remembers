@@ -22,5 +22,5 @@ export const PALETTE = {
   sky: 0x243e43, water: 0x087e7b, deepWater: 0x07545a,
   grass: 0x39784b, meadow: 0x9aa84e, sand: 0xc8b77f,
   terrace: 0x777367, path: 0xb98a5a, terracotta: 0xb96f51,
-  amber: 0xffbc63, reed: 0x9c9a61,
+  amber: 0xffbc63, reed: 0x3d3d24,
 };

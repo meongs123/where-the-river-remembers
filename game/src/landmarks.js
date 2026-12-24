@@ -1,9 +1,30 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { terrainHeight } from './terrain.js';
-import { placeModel } from './assets.js';
+import { placeModel, placeModelBatch } from './assets.js';
+import { flagstone } from './proc-textures.js';
 
 export const colliders = [];
+// Group-level InstancedMesh batches (parent = the landmark group or the scene), so a run of
+// repeated props in one builder becomes one call. Flushed at the end of buildLandmarks.
+const modelBatches = [];
+function registerModel(key, parent, p, opts = {}) {
+  const shadow = opts.shadow, tint = opts.tint;
+  let b = modelBatches.find(x => x.key === key && x.parent === parent && x.opts.tint === tint && x.opts.shadow === shadow);
+  if (!b) modelBatches.push(b = { key, parent, opts: { tint, shadow }, placements: [] });
+  b.placements.push(p);
+}
+function flushModelBatches(assets) {
+  if (!assets) return;
+  for (const b of modelBatches) {
+    if (b.placements.length > 1) {
+      if (!placeModelBatch(assets, b.key, b.parent, b.placements, b.opts)) {
+        for (const p of b.placements) placeModel(assets, b.key, b.parent, p, b.opts); // model missing: old path
+      }
+    } else if (b.placements.length === 1) placeModel(assets, b.key, b.parent, b.placements[0], b.opts);
+  }
+  modelBatches.length = 0;
+}
 const mats = {};
 function mat(name, color, roughness = 0.82, extra = {}) {
   if (!mats[name]) mats[name] = new THREE.MeshStandardMaterial({ color, roughness, ...extra });
@@ -49,8 +70,8 @@ function buildTowerModel(g, assets) {
   placeModel(assets, 'pirate/tower-complete-small', g, { x: -18, z: 11, height: 25, ry: -0.3 });
   placeModel(assets, 'pirate/rocks-a', g, { x: 15, z: 13, height: 6, ry: 1.1 });
   placeModel(assets, 'nature/rock_largeA', g, { x: -13, z: -10, height: 5, ry: 2.2 });
-  placeModel(assets, 'fantasy/lantern', g, { x: 12, z: 9, height: 4.6 });
-  placeModel(assets, 'fantasy/lantern', g, { x: -13, z: 8, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: 12, z: 9, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: -13, z: 8, height: 4.6 });
   // Bell hung on a timber frame beside the tower: two posts, crossbar, bell with rim and clapper.
   cyl(g, wood, 13.5, 5, -7, 0.35, 0.45, 10, 8); cyl(g, wood, 18.5, 5, -7, 0.35, 0.45, 10, 8);
   box(g, wood, 16, 10, -7, 6.2, 0.7, 0.7);
@@ -90,13 +111,35 @@ function buildHouseModel(parent, assets, { x = 0, z = 0, h = 11, ry = 0, tint, r
   if (roof) placeModel(assets, 'fantasy/roof', group, { y: h * 0.98, height: h * 0.62, ry: Math.PI / 2 });
   return group;
 }
+// Kenney windmill GLB ships one static blade card: hub at g-local (0, 33.0, -0.46), facing -z,
+// static blade reach ~23.9 units. Spin a matching 4-blade frame 0.3 ahead so it reads as one
+// windmill with moving blades from spawn.
+function addWindmillRotor(g, updates) {
+  const R = 26.3, y0 = 1.5, hubHalf = 1.2, tipHalf = 6.8;
+  const rotor = new THREE.Group(); rotor.position.set(0, 33.0, -0.46 - 0.3); g.add(rotor);
+  const len = R - y0, lean = Math.atan2(tipHalf - hubHalf, len), railLen = Math.hypot(len, tipHalf - hubHalf);
+  for (let k = 0; k < 4; k++) {
+    const arm = new THREE.Group(); arm.rotation.z = k * Math.PI / 2; rotor.add(arm);
+    for (const side of [-1, 1]) {
+      const rail = box(arm, side < 0 ? wood : lightWood, side * (hubHalf + tipHalf) / 2, (y0 + R) / 2, 0, 0.55, railLen, 0.5);
+      rail.rotation.z = -side * lean;
+    }
+    // Cream canvas slats between the rails, tapering with the blade, plus a tip cap.
+    for (const sy of [7, 13, 19, 25]) box(arm, cream, 0, sy, 0, 2 * (hubHalf + (tipHalf - hubHalf) * (sy - y0) / len), 3.1, 0.22);
+    box(arm, cream, 0, R - 0.35, 0, tipHalf * 2 - 0.4, 1.1, 0.3);
+  }
+  const cap = mesh(rotor, new THREE.CylinderGeometry(2.1, 2.3, 0.55, 14), wood, 0, 0, -0.15); cap.rotation.x = Math.PI / 2;
+  const boss = mesh(rotor, new THREE.CylinderGeometry(0.7, 0.7, 0.9, 10), brass, 0, 0, -0.42); boss.rotation.x = Math.PI / 2;
+  updates.push(t => { rotor.rotation.z = t * 0.3; });
+}
 function buildWindmillModel(g, updates, assets) {
   placeModel(assets, 'pirate/tower-complete-small', g, { height: 34, ry: 0.3 });
   const main = placeModel(assets, 'fantasy/windmill', g, { y: 13, height: 40, ry: Math.PI / 2 });
   if (!main) return false;
+  addWindmillRotor(g, updates);
   buildHouseModel(g, assets, { x: -22, z: 5, h: 11, ry: 0.5 });
   buildHouseModel(g, assets, { x: 22, z: -5, h: 10, ry: -0.8, tint: 0xffe2c4 });
-  for (let x = -30; x <= 30; x += 7.5) placeModel(assets, 'fantasy/fence', g, { x, z: 23, height: 3.1, ry: 0 });
+  for (let x = -30; x <= 30; x += 7.5) registerModel('fantasy/fence', g, { x, z: 23, height: 3.1, ry: 0 });
   placeModel(assets, 'fantasy/cart', g, { x: 13, z: 16, height: 2.7, ry: 0.8 });
   placeModel(assets, 'fantasy/hedge', g, { x: -14, z: 16, height: 1.6, ry: 0.4 });
   placeModel(assets, 'fantasy/hedge', g, { x: 16, z: 20, height: 1.6, ry: -0.3 });
@@ -146,10 +189,10 @@ function buildObservatoryModel(g, assets) {
   cyl(g, wood, 0, 19.5, 0, 1.6, 1.6, 5, 10);
   box(g, brass, -3.2, 22, 0, 2.6, 1.4, 0.9);
   placeModel(assets, 'fantasy/banner-red', g, { x: -15, z: 9, height: 11, ry: 0.5 });
-  placeModel(assets, 'fantasy/lantern', g, { x: 13, z: 10, height: 4.6 });
-  placeModel(assets, 'fantasy/lantern', g, { x: -13, z: -8, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: 13, z: 10, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: -13, z: -8, height: 4.6 });
   placeModel(assets, 'nature/stone_largeA', g, { x: 16, z: -9, height: 4.5, ry: 1.4 });
-  for (let x = -16; x <= 16; x += 8) placeModel(assets, 'fantasy/fence', g, { x, z: 17, height: 3.1, ry: -x * 0.02 });
+  for (let x = -16; x <= 16; x += 8) registerModel('fantasy/fence', g, { x, z: 17, height: 3.1, ry: -x * 0.02 });
   return true;
 }
 function buildObservatory(g, updates, assets) {
@@ -193,15 +236,15 @@ function buildHarborModel(g, updates, assets) {
   });
   buildHouseModel(g, assets, { x: 19, z: -3, h: 12.5, ry: -0.35 });
   // Cargo cluster on the east bank.
-  placeModel(assets, 'pirate/crate', g, { x: 24, z: 13, height: 2.4, ry: 0.4 });
-  placeModel(assets, 'pirate/crate', g, { x: 27.5, z: 12, y: 2.3, height: 2.0 });
-  placeModel(assets, 'pirate/barrel', g, { x: 21, z: 16, height: 2.6 });
-  placeModel(assets, 'pirate/barrel', g, { x: -21, z: 13, height: 2.6 });
+  registerModel('pirate/crate', g, { x: 24, z: 13, height: 2.4, ry: 0.4 });
+  registerModel('pirate/crate', g, { x: 27.5, z: 12, y: 2.3, height: 2.0 });
+  registerModel('pirate/barrel', g, { x: 21, z: 16, height: 2.6 });
+  registerModel('pirate/barrel', g, { x: -21, z: 13, height: 2.6 });
   placeModel(assets, 'pirate/chest', g, { x: 15, z: 13, height: 2.0, ry: -0.6 });
   placeModel(assets, 'pirate/bottle', g, { x: 24, z: 10.5, y: 2.35, height: 1.2 });
   placeModel(assets, 'pirate/mast', g, { x: -29, z: -3, height: 21 });
   placeModel(assets, 'pirate/flag', g, { x: -29, y: 14.5, z: -3, height: 6, ry: 0.4 });
-  for (const [x, z] of [[28, 12], [-29, 7], [10, 14]]) placeModel(assets, 'fantasy/lantern', g, { x, z, height: 4.8 });
+  for (const [x, z] of [[28, 12], [-29, 7], [10, 14]]) registerModel('fantasy/lantern', g, { x, z, height: 4.8 });
   return true;
 }
 function buildHarbor(g, updates, assets) {
@@ -240,10 +283,10 @@ function buildMarketModel(g, assets) {
   placeModel(assets, 'fantasy/banner-green', g, { x: -28, z: -7, height: 11, ry: 0.4 });
   placeModel(assets, 'fantasy/banner-red', g, { x: 28, z: -7, height: 11, ry: -0.4 });
   // Goods scattered around the stalls.
-  placeModel(assets, 'pirate/crate', g, { x: -12, z: 7, height: 2.4, ry: 0.3 });
-  placeModel(assets, 'pirate/barrel', g, { x: -9.5, z: 8, height: 2.6 });
-  placeModel(assets, 'pirate/crate', g, { x: 12, z: 7, height: 2.4, ry: -0.4 });
-  placeModel(assets, 'pirate/barrel', g, { x: 9.5, z: 8.5, height: 2.6 });
+  registerModel('pirate/crate', g, { x: -12, z: 7, height: 2.4, ry: 0.3 });
+  registerModel('pirate/barrel', g, { x: -9.5, z: 8, height: 2.6 });
+  registerModel('pirate/crate', g, { x: 12, z: 7, height: 2.4, ry: -0.4 });
+  registerModel('pirate/barrel', g, { x: 9.5, z: 8.5, height: 2.6 });
   placeModel(assets, 'pirate/chest', g, { x: 20, z: 6, height: 2.0, ry: 0.8 });
   placeModel(assets, 'pirate/bottle', g, { x: -12, z: 7, y: 2.35, height: 1.2 });
   placeModel(assets, 'pirate/bottle', g, { x: 12, z: 7, y: 2.35, height: 1.2 });
@@ -257,6 +300,44 @@ function buildMarketModel(g, assets) {
   for (let i = 0; i < 7; i++) lantern(g, -25 + i * 8, 16 - Math.sin(i / 6 * Math.PI) * 3, -9, 0.48);
   placeModel(assets, 'fantasy/hedge', g, { x: -24, z: 14, height: 1.6, ry: 0.2 });
   placeModel(assets, 'fantasy/hedge', g, { x: 24, z: 16, height: 1.6, ry: -0.2 });
+  // Cobble plaza under the stalls
+  {
+    const side = 30, cz = 0;
+    const geo = new THREE.PlaneGeometry(side, side, 24, 24);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      pos.setY(i, terrainHeight(g.position.x + x, g.position.z + cz + z) - g.position.y + 0.05);
+    }
+    pos.needsUpdate = true;
+    const fs = flagstone();
+    const plazaMap = fs.map.clone(), plazaNormal = fs.normalMap.clone(), plazaRough = fs.roughnessMap.clone();
+    for (const m of [plazaMap, plazaNormal, plazaRough]) { m.repeat.set(4.5, 4.5); m.needsUpdate = true; }
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgb(255,255,255)');
+    grad.addColorStop(1, 'rgb(0,0,0)');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
+    const plazaMat = new THREE.MeshStandardMaterial({
+      map: plazaMap,
+      normalMap: plazaNormal,
+      roughnessMap: plazaRough,
+      color: 0xe8dcc4,
+      roughness: 1,
+      alphaMap: new THREE.CanvasTexture(c),
+      transparent: true,
+      depthWrite: false,
+      renderOrder: 1,
+      polygonOffset: true,
+      polygonOffsetFactor: -2
+    });
+    const plaza = new THREE.Mesh(geo, plazaMat);
+    plaza.position.set(0, 0, cz);
+    plaza.receiveShadow = true;
+    g.add(plaza);
+  }
   return true;
 }
 function buildMarket(g, updates, assets) {
@@ -285,8 +366,11 @@ const TREE_KEYS = ['nature/tree_oak', 'nature/tree_default', 'nature/tree_tall',
 function buildTree(scene, x, z, r, h, autumn, rand, assets) {
   if (assets) {
     const key = TREE_KEYS[Math.floor(rand() * TREE_KEYS.length)];
-    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0xaed69a : undefined);
-    if (placeModel(assets, key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint })) return;
+    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0x7fae72 : undefined);
+    if (assets.models.has(key)) {
+      registerModel(key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint });
+      return; // trees cast shadows; InstancedMesh keeps castShadow via the batch defaults
+    }
   }
   const y = terrainHeight(x, z), group = new THREE.Group(); group.position.set(x, y, z); group.rotation.z = (rand() - 0.5) * 0.2; scene.add(group);
   cyl(group, mat('bark', 0x64452f), 0, h * 0.34, 0, r * 0.34, r * 0.52, h * 0.72, 7, rand() * 0.5);
@@ -388,14 +472,16 @@ function buildDressing(scene, updates, assets) {
     const a = HIGH_TERRACE_ROUTE[i], b = HIGH_TERRACE_ROUTE[i + 1], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), nx = dz / len, nz = -dx / len;
     const ax = a.x + nx * 6, az = a.z + nz * 6, bx = b.x + nx * 6, bz = b.z + nz * 6;
     if (assets) {
-      // Fence models spaced along the offset segment instead of posts and planks.
-      const count = Math.max(1, Math.round(len / 7));
-      let placedAll = true;
-      for (let s = 0; s < count; s++) {
-        const t = (s + 0.5) / count, px = THREE.MathUtils.lerp(ax, bx, t), pz = THREE.MathUtils.lerp(az, bz, t);
-        if (!placeModel(assets, 'fantasy/fence', scene, { x: px, y: terrainHeight(px, pz) - 0.2, z: pz, height: 3.0, ry: -Math.atan2(dz, dx) })) { placedAll = false; break; }
+      const hasFence = assets.models.has('fantasy/fence');
+      if (hasFence) {
+        // Fence models spaced along the offset segment instead of posts and planks.
+        const count = Math.max(1, Math.round(len / 7));
+        for (let s = 0; s < count; s++) {
+          const t = (s + 0.5) / count, px = THREE.MathUtils.lerp(ax, bx, t), pz = THREE.MathUtils.lerp(az, bz, t);
+          registerModel('fantasy/fence', scene, { x: px, y: terrainHeight(px, pz) - 0.2, z: pz, height: 3.0, ry: -Math.atan2(dz, dx) });
+        }
+        continue;
       }
-      if (placedAll) continue;
       // A model was missing: fall back to the procedural planks for this segment.
     }
     for (const t of [0, 1]) { const px = t ? bx : ax, pz = t ? bz : az; cyl(scene, wood, px, terrainHeight(px, pz) + 1.1, pz, 0.27, 0.34, 2.2, 7); }
@@ -423,6 +509,7 @@ export function buildLandmarks(scene, assets = null) {
     marker.visible = false; targets.push({ marker, ring, pillar, completed: false });
   });
   buildDressing(scene, updates, assets);
+  flushModelBatches(assets);
   const beacons = []; scene.traverse(o => { if (o.userData.beacon) beacons.push(o); });
   function setTargets(nextIndex, thenIndex) {
     targets.forEach((target, index) => {

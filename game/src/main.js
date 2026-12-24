@@ -1,7 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildTerrain, buildWater, buildRoutes, terrainHeight, riverZ } from './terrain.js';
+import { buildTerrain, buildWater, buildRoutes, terrainHeight, riverZ, updateWater, updateGrassWind } from './terrain.js';
 import { LANDMARKS, SPAWN } from './world-data.js';
 import { buildLandmarks, colliders } from './landmarks.js';
+import { createDressing } from './dressing.js';
 import { createPlayer } from './player.js';
 import { createHud } from './hud.js';
 import { createTide } from './tide.js';
@@ -10,35 +11,48 @@ import { createNpcs } from './npcs.js';
 import { createTrade } from './trade.js';
 import { loadAssets } from './assets.js';
 import { createAudio } from './audio.js';
+import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.min.js';
+import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.min.js';
+import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.min.js';
+import { SMAAPass } from '../vendor/addons/postprocessing/SMAAPass.min.js';
+import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.min.js';
 
 const host = document.getElementById('game');
 const scene = new THREE.Scene();
 const skyCanvas = document.createElement('canvas'); skyCanvas.width = 2; skyCanvas.height = 256;
 const skyCtx = skyCanvas.getContext('2d'), skyGradient = skyCtx.createLinearGradient(0, 0, 0, 256);
-skyGradient.addColorStop(0, '#12353c'); skyGradient.addColorStop(0.48, '#8fae9a'); skyGradient.addColorStop(0.79, '#d9a085'); skyGradient.addColorStop(1, '#f9cda4');
+skyGradient.addColorStop(0, '#6fa8b8'); skyGradient.addColorStop(0.48, '#a8c8b8'); skyGradient.addColorStop(0.79, '#e8cfa6'); skyGradient.addColorStop(1, '#f6d9ae');
 skyCtx.fillStyle = skyGradient; skyCtx.fillRect(0, 0, 2, 256);
 const skyTexture = new THREE.CanvasTexture(skyCanvas); skyTexture.colorSpace = THREE.SRGBColorSpace;
-scene.background = skyTexture; scene.fog = new THREE.Fog(0x9b9584, 520, 1100);
+scene.background = skyTexture; scene.fog = new THREE.FogExp2(0xf6d9ae, 0.00055);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1800);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setPixelRatio(1); renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.28;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; host.appendChild(renderer.domElement);
-const hemi = new THREE.HemisphereLight(0xffd0a1, 0x174746, 1.65);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.2, 0.88);
+const smaaPass = new SMAAPass(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
+smaaPass.enabled = false;
+composer.addPass(bloomPass); composer.addPass(smaaPass); composer.addPass(new OutputPass());
+const hemi = new THREE.HemisphereLight(0xffd0a1, 0x7a8f5a, 2.15);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffbd82, 2.8);
-sun.position.set(-180, 190, 160); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -130; sun.shadow.camera.right = 130; sun.shadow.camera.top = 130; sun.shadow.camera.bottom = -130;
+const sun = new THREE.DirectionalLight(0xffbd82, 3.36);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -110; sun.shadow.camera.right = 110; sun.shadow.camera.top = 110; sun.shadow.camera.bottom = -110;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00022; sun.shadow.normalBias = 0.025;
+const sunDir = new THREE.Vector3(-20, 58, -238).normalize(); let sunLast = null; // north, 13.6° elevation: disc sits upper-center-left of the spawn frame clear of the task panel; descends into the north horizon
 scene.add(sun); scene.add(sun.target);
 
 // Dusk sky: color stops pair as [day, dusk] and lerp over the 90-second dusk window.
 const DUSK_STOPS = [0, 0.48, 0.79, 1];
 const DUSK_COLORS = {
-  sky: [['#12353c', '#1a0f33'], ['#8fae9a', '#55497e'], ['#d9a085', '#a8546e'], ['#f9cda4', '#e07f52']],
-  fog: ['#9b9584', '#4a4066'],
+  sky: [['#6fa8b8', '#2c2a55'], ['#a8c8b8', '#55497e'], ['#e8cfa6', '#a8546e'], ['#f6d9ae', '#e07f52']],
+  fog: ['#f6d9ae', '#e07f52'],
   sun: ['#ffbd82', '#ff8a5c'],
+  hemi: [['#ffd0a1', '#5a4a8f'], ['#7a8f5a', '#33284f']],
 };
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -61,21 +75,98 @@ function updateDusk(t) {
   skyTexture.needsUpdate = true;
   scene.fog.color.set(lerpColorCss(DUSK_COLORS.fog[0], DUSK_COLORS.fog[1], t));
   sun.color.set(lerpColorCss(DUSK_COLORS.sun[0], DUSK_COLORS.sun[1], t));
-  sun.intensity = 2.8 - 1.3 * t;
-  hemi.intensity = 1.65 - 0.6 * t;
-  renderer.toneMappingExposure = 1.28 - 0.16 * t;
+  sun.intensity = 3.36 - 1.86 * t;
+  hemi.color.set(lerpColorCss(DUSK_COLORS.hemi[0][0], DUSK_COLORS.hemi[0][1], t));
+  hemi.groundColor.set(lerpColorCss(DUSK_COLORS.hemi[1][0], DUSK_COLORS.hemi[1][1], t));
+  hemi.intensity = 2.15 - 0.6 * t;
+  renderer.toneMappingExposure = 1.45 - 0.33 * t;
+  sunSprite.position.copy(sunAltDir).lerp(sunHorizonDir, t).normalize().multiplyScalar(SUN_DIST);
+  const sunScale = 150 - 35 * t; sunSprite.scale.set(sunScale, sunScale, 1);
+  sunSprite.material.color.copy(SUN_DISC_DAY).lerp(SUN_DISC_DUSK, t);
+  for (const cl of clouds) cl.material.color.copy(CLOUD_DAY).lerp(CLOUD_DUSK, t);
+  if (courierLantern) courierLantern.intensity = 1.1 + 2.2 * t;
 }
-const fireflyPositions = new Float32Array(130 * 3);
-for (let i = 0; i < 130; i++) {
-  fireflyPositions[i * 3] = (Math.random() * 2 - 1) * 120;
-  fireflyPositions[i * 3 + 1] = 1 + Math.random() * 13;
-  fireflyPositions[i * 3 + 2] = (Math.random() * 2 - 1) * 120;
+const FIREFLY_COUNT = 70;
+const fireflyBase = new Float32Array(FIREFLY_COUNT * 3);
+const fireflyBob = new Float32Array(FIREFLY_COUNT);
+const fireflyPhase = new Float32Array(FIREFLY_COUNT);
+for (let i = 0; i < FIREFLY_COUNT; i++) {
+  fireflyBase[i * 3] = (Math.random() * 2 - 1) * 120;
+  fireflyBase[i * 3 + 1] = 1 + Math.random() * 13;
+  fireflyBase[i * 3 + 2] = (Math.random() * 2 - 1) * 120;
+  fireflyBob[i] = Math.random();
+  fireflyPhase[i] = Math.random() * Math.PI * 2;
 }
+const fireflyPositions = new Float32Array(fireflyBase);
 const fireflyGeometry = new THREE.BufferGeometry();
 fireflyGeometry.setAttribute('position', new THREE.Float32BufferAttribute(fireflyPositions, 3));
-const fireflies = new THREE.Points(fireflyGeometry, new THREE.PointsMaterial({ color: 0xffd98a, size: 1.7, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false }));
+// Round soft sprite: canvas radial gradient, additive + depthWrite false so points read as glows, not squares.
+const fireflyCanvas = document.createElement('canvas'); fireflyCanvas.width = fireflyCanvas.height = 64;
+{
+  const fctx = fireflyCanvas.getContext('2d');
+  const fgrad = fctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  fgrad.addColorStop(0, 'rgba(255,244,200,1)'); fgrad.addColorStop(0.35, 'rgba(255,214,138,0.85)'); fgrad.addColorStop(1, 'rgba(255,200,100,0)');
+  fctx.fillStyle = fgrad; fctx.fillRect(0, 0, 64, 64);
+}
+const fireflyTexture = new THREE.CanvasTexture(fireflyCanvas); fireflyTexture.colorSpace = THREE.SRGBColorSpace;
+const fireflies = new THREE.Points(fireflyGeometry, new THREE.PointsMaterial({
+  color: 0xffd98a, size: 1.9, sizeAttenuation: true, map: fireflyTexture,
+  transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
 fireflies.renderOrder = 3;
 scene.add(fireflies);
+
+// Living sky: sun disc, drifting clouds, star field. All sprite/point-based, tint driven by dusk t.
+function makeRadialTexture(size, stops) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: makeRadialTexture(256, [[0, 'rgba(255,252,240,1)'], [0.25, 'rgba(255,236,200,0.95)'], [0.55, 'rgba(255,170,100,0.5)'], [1, 'rgba(255,120,60,0)']]),
+  depthWrite: false, fog: false, transparent: true, opacity: 0.88,
+}));
+sunSprite.renderOrder = -1; // draws first in the transparent pass; depthTest still lets terrain occlude it
+scene.add(sunSprite);
+const SUN_DIST = 1300; // inside camera far (1800), past fog far (1100) so the fog:false material stays visible
+const sunAltDir = sunDir.clone();
+const sunHorizonDir = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize();
+const SUN_DISC_DAY = new THREE.Color('#ffb25e'), SUN_DISC_DUSK = new THREE.Color('#d6302a');
+const cloudCanvas = document.createElement('canvas'); cloudCanvas.width = 512; cloudCanvas.height = 256;
+{
+  const ctx = cloudCanvas.getContext('2d');
+  for (const [x, y, r] of [[256, 150, 130], [130, 170, 90], [390, 170, 95], [256, 110, 80], [330, 120, 60], [180, 120, 55]]) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.8)'); g.addColorStop(0.55, 'rgba(255,255,255,0.3)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+const cloudTexture = new THREE.CanvasTexture(cloudCanvas); cloudTexture.colorSpace = THREE.SRGBColorSpace;
+const clouds = [];
+const CLOUD_DAY = new THREE.Color('#fff6e8'), CLOUD_DUSK = new THREE.Color('#c89bd4');
+for (let i = 0; i < 12; i++) {
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexture, transparent: true, depthWrite: false, fog: false, opacity: 0.5 }));
+  const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.5;
+  const rad = 380 + Math.random() * 260; // ring over the valley, high/far so spawn view and landmarks stay clear
+  spr.position.set(Math.cos(ang) * rad, 150 + Math.random() * 140, Math.sin(ang) * rad);
+  const w = 100 + Math.random() * 80; spr.scale.set(w, w * 0.45, 1);
+  spr.userData.drift = 0.4 + Math.random() * 0.6; // ~0.4-1.0 units/sec, very slow
+  scene.add(spr); clouds.push(spr);
+}
+const starPositions = new Float32Array(250 * 3);
+for (let i = 0; i < 250; i++) {
+  const az = Math.random() * Math.PI * 2, el = Math.random() * 1.45;
+  starPositions[i * 3] = Math.cos(az) * Math.cos(el) * 1500;
+  starPositions[i * 3 + 1] = 40 + Math.sin(el) * 1500; // dome radius 1500 < camera far 1800, low ring 40 above horizon
+  starPositions[i * 3 + 2] = Math.sin(az) * Math.cos(el) * 1500;
+}
+const starGeometry = new THREE.BufferGeometry();
+starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+scene.add(stars);
 
 let assets = { models: new Map(), loaded: 0, failed: ['all'] };
 try {
@@ -88,6 +179,9 @@ if (loadingOverlay) loadingOverlay.classList.add('hidden');
 const ground = buildTerrain(scene, assets), water = buildWater(scene);
 buildRoutes(scene, assets);
 const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
+const dressing = createDressing(scene, terrainHeight);
+let courierLantern = null; player.group.traverse(o => { if (!courierLantern && o.isPointLight) courierLantern = o; });
+if (courierLantern) courierLantern.color.set(0xffb45e), courierLantern.distance = 42, courierLantern.intensity = 1.1;
 const audio = createAudio();
 const hud = createHud(), tide = createTide(scene), skiff = createSkiff(scene, assets), npcs = createNpcs(scene, assets), keys = Object.create(null);
 const trade = createTrade({
@@ -214,6 +308,7 @@ window.addEventListener('keydown', event => {
   if (event.code === 'KeyM') { audio.toggleMute(); return; }
   if (event.code === 'Escape') { closeTrade(); return; }
   if (event.code === 'KeyR') { restart(); return; }
+  if (event.code === 'KeyG') { cycleGraphics(); return; }
   if (mode !== 'playing') return;
   if (tradeOpen && (event.code === 'KeyE' || event.code === 'KeyF')) return;
   if (!keys[event.code] && (event.code === 'KeyE' || event.code === 'KeyF')) interact();
@@ -252,13 +347,38 @@ function animate() {
     if (duskRemaining <= 0 && !lit.every(Boolean)) finish('lost');
   }
   const t = clock.elapsedTime, p = player.position;
+  if (graphicsMode === 'auto' && !graphicsAutoDecided) {
+    if (t >= 5) {
+      graphicsAutoDecided = true; // decide once, never flip back
+      if (graphicsAutoFrames / 4 < 45) { graphicsAutoDropped = true; const s = effectiveSettings(); applyGraphicsSettings(s.bloom, s.pixelRatio, s.shadowSize); }
+    } else if (t >= 1) graphicsAutoFrames++;
+  }
   skiff.update(t, p, player.yaw, tide.state.waterY, riding);
-  sun.position.set(p.x - 180, p.y + 190, p.z + 160); sun.target.position.set(p.x, p.y, p.z); sun.target.updateMatrixWorld();
+  if (!sunLast || sunLast.distanceToSquared(p) > 36) {
+    const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
+    sun.target.position.set(sx, sy, sz); sun.target.updateMatrixWorld();
+    sun.position.set(sx + sunDir.x * 220, sy + sunDir.y * 220, sz + sunDir.z * 220);
+    sunLast = p.clone();
+  }
   const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 90));
   updateDusk(duskNow);
   fireflies.position.set(p.x, p.y, p.z);
-  fireflies.rotation.y = t * 0.01;
-  fireflies.material.opacity = 0.85 * Math.min(1, Math.max(0, (duskNow - 0.5) / 0.5));
+  {
+    // Bobbing paths: each firefly drifts on a slow circular Lissajous around its base; write the
+    // offset positions back into the attribute (base kept in fireflyBase).
+    const fp = fireflies.geometry.attributes.position, arr = fp.array;
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const ix = i * 3, s = 0.3 + fireflyBob[i] * 0.9, ph = fireflyPhase[i], amp = 2.5 + fireflyBob[i] * 4;
+      arr[ix] = fireflyBase[ix] + Math.cos(t * s + ph) * amp;
+      arr[ix + 1] = fireflyBase[ix + 1] + Math.sin(t * s * 1.3 + ph * 1.7) * 0.9;
+      arr[ix + 2] = fireflyBase[ix + 2] + Math.sin(t * s * 0.8 + ph * 0.6) * amp;
+    }
+    fp.needsUpdate = true;
+  }
+  fireflies.material.opacity = (graphicsBloomOn ? 1 : 0.9) * Math.min(1, Math.max(0, (duskNow - 0.45) / 0.55)); // 0 before dusk t 0.45; up to 1 (color boosted in applyGraphicsSettings) with bloom on, 0.9 without
+  stars.position.set(p.x, p.y, p.z);
+  stars.material.opacity = 0.8 * Math.min(1, Math.max(0, (duskNow - 0.65) / 0.35));
+  for (const cl of clouds) { cl.position.x += cl.userData.drift * dt; if (cl.position.x > 820) cl.position.x = -820; }
   ambienceAccumulator += dt;
   if (ambienceAccumulator >= 0.25) {
     ambienceAccumulator = 0;
@@ -266,20 +386,70 @@ function animate() {
     const wind01 = Math.min(1, Math.max(0, (terrainHeight(p.x, p.z) - 10) / 18));
     audio.setAmbience(river01, wind01);
   }
-  landmarks.update(t); npcs.update(t, dt); water.position.y = tide.state.waterY - 0.35;
-  water.material.opacity = 0.82 + Math.sin(t * 1.25) * 0.035;
-  water.material.color.setHSL(0.49 + Math.sin(t * 0.42) * 0.008, 0.38, 0.38 + Math.sin(t * 1.1) * 0.025);
-  for (const lamp of glowing) lamp.material.emissiveIntensity = 1.45 + Math.sin(t * 2.3 + lamp.position.x * 0.05) * 0.3;
+  landmarks.update(t); dressing.update(t); npcs.update(t, dt, camera); water.position.y = tide.state.waterY - 0.35;
+  updateWater(t, tide.state.level);
+  water.material.opacity = 0.70 + Math.sin(t * 1.25) * 0.035;
+  water.material.color.setHSL(0.50 + Math.sin(t * 0.42) * 0.008, 0.62, 0.34 + Math.sin(t * 1.1) * 0.03); // teal water base, warm glints from the shader
+  updateGrassWind(t);
+  // With bloom on, raise the flicker floor so lantern flames / beacon orbs stay above the 0.85
+  // luminance threshold; without bloom keep the original 1.45 ± 0.3 so the non-bloom look is unchanged.
+  const glowBase = graphicsBloomOn ? 1.35 : 1.45, glowAmp = graphicsBloomOn ? 0.35 : 0.3;
+  for (const lamp of glowing) lamp.material.emissiveIntensity = glowBase + Math.sin(t * 2.3 + lamp.position.x * 0.05) * glowAmp;
   const ranked = rankedUnlit(), nextIndex = ranked[0] ?? -1, thenIndex = ranked[1] ?? -1;
   const newTargetKey = `${nextIndex}:${thenIndex}`;
   if (newTargetKey !== targetKey) { landmarks.setTargets(nextIndex, thenIndex); targetKey = newTargetKey; }
   hud.setActionPrompt(currentActionPrompt());
   hud.update({ player: p, litCount: lit.filter(Boolean).length, litIds: lit.flatMap((value, index) => value ? [index] : []), nextIndex, thenIndex, duskRemaining, mode, elapsed, yaw: player.yaw, marker, tide: tide.state, riding, docks: skiff.docks });
-  renderer.render(scene, camera);
+  if (graphicsBloomOn) composer.render(); else renderer.render(scene, camera);
 }
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight); // resizes bloom pass internal targets (pass.setSize) too
+  bloomPass.setSize(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio()); // bloom resolution at effective pixel size
+  if (smaaPass.setSize) smaaPass.setSize(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
 }
+// Graphics quality toggle: Auto / High / Low, cycled via #graphics-btn or the G key, persisted in localStorage.
+// High: bloom on, pixelRatio min(dpr,2), 2048 shadows. Low: bloom off, pixelRatio 1, 1024 shadows.
+// Auto: starts with bloom on, pixelRatio min(dpr,1.5), 2048 shadows; if avg FPS over seconds 1-5 of
+// animate is below 45, drops to Low settings once (label stays "Graphics: Auto"), never flips back.
+const GRAPHICS_MODES = ['auto', 'high', 'low'];
+let graphicsMode = 'auto';
+try { const storedGraphics = localStorage.getItem('wtr-graphics'); if (GRAPHICS_MODES.includes(storedGraphics)) graphicsMode = storedGraphics; } catch { /* storage unavailable */ }
+let graphicsBloomOn = false, graphicsPixelRatio = 1, graphicsAutoDecided = false, graphicsAutoDropped = false, graphicsAutoFrames = 0;
+function setSunShadowMapSize(size) {
+  if (sun.shadow.mapSize.x === size) return;
+  sun.shadow.mapSize.set(size, size);
+  sun.shadow.map?.dispose(); sun.shadow.map = null; // dispose so WebGL reallocates the shadow map at the new size
+}
+function effectiveSettings() {
+  if (graphicsMode === 'high') return { bloom: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadowSize: 2048 };
+  if (graphicsMode === 'low') return { bloom: false, pixelRatio: 1, shadowSize: 1024 };
+  return graphicsAutoDropped ? { bloom: false, pixelRatio: 1, shadowSize: 1024 } : { bloom: true, pixelRatio: Math.min(window.devicePixelRatio, 1.5), shadowSize: 2048 };
+}
+function applyGraphicsSettings(bloom, pixelRatio, shadowSize) {
+  graphicsBloomOn = bloom; graphicsPixelRatio = pixelRatio;
+  smaaPass.enabled = bloom;
+  renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio);
+  setSunShadowMapSize(shadowSize);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth * pixelRatio, window.innerHeight * pixelRatio);
+  // Fireflies are additive points with no emissive property; with bloom on, boost them past the 0.85
+  // threshold (white color + full opacity), and restore the warm 0xffd98a tint at 0.9 opacity when off.
+  fireflies.material.color.set(bloom ? 0xffffff : 0xffd98a);
+}
+function applyGraphics(mode) {
+  graphicsMode = GRAPHICS_MODES.includes(mode) ? mode : 'auto';
+  try { localStorage.setItem('wtr-graphics', graphicsMode); } catch { /* storage unavailable */ }
+  const s = effectiveSettings();
+  applyGraphicsSettings(s.bloom, s.pixelRatio, s.shadowSize);
+  graphicsButton.textContent = `Graphics: ${graphicsMode[0].toUpperCase() + graphicsMode.slice(1)}`;
+}
+function cycleGraphics() {
+  applyGraphics(GRAPHICS_MODES[(GRAPHICS_MODES.indexOf(graphicsMode) + 1) % GRAPHICS_MODES.length]);
+}
+const graphicsButton = document.getElementById('graphics-btn');
+graphicsButton.addEventListener('click', event => { event.stopPropagation(); cycleGraphics(); });
+applyGraphics(graphicsMode);
 window.addEventListener('resize', resize);
 player.reset(SPAWN.x, SPAWN.z); player.snapCamera(camera);
 window.__game = {
@@ -294,12 +464,14 @@ window.__game = {
       tide: { level: Math.round(tide.state.level * 100) / 100, flooded: tide.state.flooded, phase: tide.state.phase, secondsToFlood: Math.round(tide.state.secondsToFlood) },
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
       coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, floodSeconds: round(floodSeconds),
-      dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt() };
+      dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt(),
+      graphics: { mode: graphicsMode, effective: graphicsBloomOn ? 'high' : 'low', bloom: graphicsBloomOn, pixelRatio: graphicsPixelRatio } };
   },
   giveCoins(n) { coins += Math.max(0, Math.floor(Number(n) || 0)); if (tradeOpen) trade.setCoins(coins); },
   setElapsed(seconds) { elapsed = Math.max(0, Number(seconds) || 0); syncTide(); },
   setTide(seconds) { tideOffset = Number(seconds) || 0; syncTide(); },
   setDusk(seconds) { duskRemaining = Math.max(0, Number(seconds) || 0); },
+  setGraphics(mode) { applyGraphics(typeof mode === 'string' ? mode : 'auto'); },
   teleport(x, z) { player.setPosition(x, z); player.snapCamera(camera); }
 };
 animate();

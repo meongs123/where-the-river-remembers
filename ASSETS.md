@@ -155,6 +155,8 @@ no runtime CDN dependency:
   - `https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js`
   - `https://unpkg.com/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js`
   - `https://unpkg.com/three@0.160.0/examples/jsm/utils/SkeletonUtils.js`
+  - `https://unpkg.com/three@0.160.0/examples/jsm/postprocessing/` — `EffectComposer.js`, `RenderPass.js`, `UnrealBloomPass.js`, `OutputPass.js`, `ShaderPass.js`, `MaskPass.js`, `Pass.js`
+  - `https://unpkg.com/three@0.160.0/examples/jsm/shaders/` — `CopyShader.js`, `LuminosityHighPassShader.js`, `OutputShader.js`
 
 Vendored files and their use:
 
@@ -163,16 +165,63 @@ Vendored files and their use:
 | `game/vendor/addons/loaders/GLTFLoader.min.js` | Loads all GLB assets (buildings, props, characters) |
 | `game/vendor/addons/utils/BufferGeometryUtils.min.js` | Geometry helpers used by the GLTF loader |
 | `game/vendor/addons/utils/SkeletonUtils.min.js` | Skeleton cloning for instanced/animated characters |
+| `game/vendor/addons/postprocessing/EffectComposer.min.js` | Post-processing pipeline (render-target chains) |
+| `game/vendor/addons/postprocessing/RenderPass.min.js` | Base scene→render-target pass |
+| `game/vendor/addons/postprocessing/UnrealBloomPass.min.js` | Unreal-style bloom (glow) |
+| `game/vendor/addons/postprocessing/OutputPass.min.js` | Tone-map + sRGB output pass (r152+ color pipeline) |
+| `game/vendor/addons/postprocessing/ShaderPass.min.js` | Generic full-screen shader pass (wraps CopyShader, etc.) |
+| `game/vendor/addons/postprocessing/MaskPass.min.js` | Mask / clear-mask passes for compositing |
+| `game/vendor/addons/postprocessing/Pass.min.js` | Base `Pass` + `FullScreenQuad` |
+| `game/vendor/addons/shaders/CopyShader.min.js` | Copy / clear shader used by the composer |
+| `game/vendor/addons/shaders/LuminosityHighPassShader.min.js` | Bloom threshold shader |
+| `game/vendor/addons/shaders/OutputShader.min.js` | Output/tone-mapping shader used by `OutputPass` |
 
 **Import verification (r160):**
 - `GLTFLoader.min.js` imports from `'three'` (multiline `import { … } from 'three';`
   closing on `} from 'three';`) and `import { toTrianglesDrawMode } from
   '../utils/BufferGeometryUtils.min.js';`
 - `BufferGeometryUtils.min.js` and `SkeletonUtils.min.js` both import from `'three'`.
+- **Post-processing / shader imports (r160):** every `.min.js` below was verified to
+  (a) resolve all relative imports to an existing vendored file, and (b) pass `node --check`.
+  `EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass`, `ShaderPass` and
+  `MaskPass` import from `'three'` plus local siblings/parents:
+  - `EffectComposer` → `../shaders/CopyShader.min.js`, `./ShaderPass.min.js`, `./MaskPass.min.js`
+  - `UnrealBloomPass` → `./Pass.min.js`, `../shaders/CopyShader.min.js`, `../shaders/LuminosityHighPassShader.min.js`
+  - `OutputPass` → `./Pass.min.js`, `../shaders/OutputShader.min.js`
+  - `ShaderPass`, `RenderPass`, `MaskPass` → `./Pass.min.js`
+  - `CopyShader.min.js`, `LuminosityHighPassShader.min.js`, `OutputShader.min.js` — no imports (self-contained).
+  All relative paths were rewritten to the `.min.js` names; the bare `'three'` specifier is
+  left untouched (resolved via import map).
 
 > Note: these addon modules use ES-module `import { … } from 'three'` — the game must
 > resolve the bare specifier `three` (via import map / bundler) and keep the relative
 > `../utils/…` paths intact, as vendored here.
+
+---
+
+## 6. ambientCG — CC0 color-map textures
+
+- **Author:** Lennart Demes (ambientCG founder) and contributors
+- **Source:** https://ambientcg.com — per-texture pages:
+  - `grass.jpg` → https://ambientcg.com/view?id=Grass004
+  - `dirt.jpg` → https://ambientcg.com/view?id=Ground048
+  - `sand.jpg` → https://ambientcg.com/view?id=Ground061
+  - `cobble.jpg` → https://ambientcg.com/view?id=PavingStones059
+  - `gravel.jpg` → https://ambientcg.com/view?id=Gravel022
+- **License:** CC0 1.0 Universal Public Domain Dedication
+- **Checked:** 2026-12-24
+- **Format:** 512×512 px color maps (JPEG) only — no height/normal/roughness channels shipped.
+- **Location:** `game/assets/textures/`
+
+| File | ambientCG ID | Use |
+|------|--------------|-----|
+| `grass.jpg` | Grass004 | Main terrain ground — vertex zone tints (grass/meadow/sand-bank/rock-terrace) multiply the map; ~1 tile per 16 world units |
+| `dirt.jpg` | Ground048 | Terrace route ribbon (warm tan tint, `buildRoutes` in `src/terrain.js`) |
+| `gravel.jpg` | Gravel022 | Low causeway ribbon (pale tint, lightest route, `buildRoutes` in `src/terrain.js`) |
+| `sand.jpg` | Ground061 | Kept on file — river-bank zones are vertex-tinted only (no separate bank mesh/ribbon), so the map is unused for now |
+| `cobble.jpg` | PavingStones059 | Kept on file — the market plaza has no dedicated floor mesh yet (Ember Market is built on terrain), so the map is unused for now |
+
+All five are free to use with no attribution required.
 
 ---
 
@@ -185,6 +234,7 @@ Vendored files and their use:
 | Nature Kit 2.1 | Kenney | CC0 1.0 | recorded here (CC0) |
 | KayKit Adventurers 1.0 | Kay Lousberg | CC0 1.0 | recorded here (CC0) |
 | Three.js r160 addons | three.js authors | MIT | vendored under `game/vendor/addons/` |
+| ambientCG color maps | Lennart Demes / contributors | CC0 1.0 | recorded here (CC0) |
 
 All of the above may be used in this game without attribution; credits above are
 voluntary.

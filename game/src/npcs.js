@@ -29,8 +29,9 @@ function nameplate(name) {
   g.fillText(name, 128, 27);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
-  sp.scale.set(9.5, 1.9, 1);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true, opacity: 1 }));
+  // Slightly smaller than the old 9.5x1.9 so staggered plates read as a crowd, not a wall.
+  sp.scale.set(8.55, 1.71, 1);
   sp.renderOrder = 5;
   return sp;
 }
@@ -55,7 +56,7 @@ function emoteBubble() {
 const COLORS = ['rust', 'sage', 'plum', 'ochre', 'slate', 'teal', 'plum', 'sage'];
 const HATS = ['cone', 'cyl', 'cone', 'cone', 'cyl', 'cone', 'cyl', 'cone'];
 // Subtle near-white tints so 8 NPCs of the same KayKit model read as a crowd, not a clone.
-const TINTS = [0xffffff, 0xffd9b0, 0xbfe3ff, 0xffc4c4, 0xd8ffc4, 0xe6d0ff, 0xfff3b0, 0xc4fff4];
+const TINTS = [0xffffff, 0xffd9b0, 0xbfe3ff, 0xffc4c4, 0xd8ffc4, 0xe6d0ff, 0xfff3b0, 0xc4fff4, 0x9fc4e8, 0xffe1a0];
 const NPC_MODEL_KEYS = ['characters/Mage', 'characters/Barbarian'];
 function buildNpc(name, x, z, index, assets) {
   const group = new THREE.Group();
@@ -104,13 +105,14 @@ function buildNpc(name, x, z, index, assets) {
     group.traverse(o => { o.castShadow = false; });
   }
   const plate = nameplate(name);
-  plate.position.set(0, 6.1, 0);
+  // Stagger plate height on a +0.4 cycle of 3 so adjacent NPCs don't stack labels.
+  plate.position.set(0, 6.1 + [0, 0.4, 0.8][index % 3], 0);
   group.add(plate);
   const emote = emoteBubble();
   emote.position.set(0, 7.3, 0);
   group.add(emote);
   group.position.set(x, 0, z);
-  return { group, emote, mixer, actions, hasModel: Boolean(character) };
+  return { group, plate, emote, mixer, actions, hasModel: Boolean(character) };
 }
 export function createNpcs(scene, assets = null) {
   const anchors = [
@@ -118,6 +120,7 @@ export function createNpcs(scene, assets = null) {
       names: ['Mira · lantern oil', 'Tomas · rope', 'Sella · paper boats', 'Bram · embers', 'Ivo · nets'] },
     { x: -235, z: 92, offsets: [[16, 10], [24, -6], [-4, 16]],
       names: ['Ana · tea', 'Pell · maps', 'Runa · bells'] },
+    { x: 225, z: 94, offsets: [[-5, 1], [5, 1]], names: ['Soren · Ember Watch', 'Vera · Ember Watch'], wander: 2.2 },
   ];
   const npcs = [];
   let index = 0;
@@ -126,7 +129,7 @@ export function createNpcs(scene, assets = null) {
     const built = buildNpc(a.names[i], x, z, index++, assets);
     scene.add(built.group);
     npcs.push({
-      group: built.group, emote: built.emote,
+      group: built.group, plate: built.plate, emote: built.emote,
       mixer: built.mixer, actions: built.actions, current: built.actions.idle ? 'idle' : null,
       hasModel: built.hasModel,
       home: new THREE.Vector2(x, z),
@@ -134,14 +137,14 @@ export function createNpcs(scene, assets = null) {
       target: new THREE.Vector2(x, z),
       state: 'pause',
       pauseT: Math.random() * 5,
-      wanderR: 7, speed: 3,
+      wanderR: a.wander ?? 7, speed: 3,
       emoteT: Math.random() * 12,
       emoteCd: 7 + Math.random() * 5,
       emoteOn: 0,
       bobPhase: Math.random() * Math.PI * 2,
     });
   }
-  function update(t, dt) {
+  function update(t, dt, camera) {
     for (const n of npcs) {
       n.emoteT += dt;
       if (n.emoteOn > 0) {
@@ -195,6 +198,13 @@ export function createNpcs(scene, assets = null) {
       // Modeled NPCs sit exactly on the terrain; the vertical bob is only for the procedural fallback.
       const y = terrainHeight(n.pos.x, n.pos.y);
       n.group.position.set(n.pos.x, n.hasModel ? y : y + Math.sin(t * 2 + n.bobPhase) * 0.12, n.pos.y);
+      if (camera) {
+        // Nameplate + emote fade by camera distance: full under 32, gone past 62.
+        const o = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(n.group.position) - 32) / 30, 0, 1);
+        n.plate.material.opacity = o;
+        n.emote.material.opacity = o;
+        n.plate.visible = o > 0.02;
+      }
     }
   }
   return { update };

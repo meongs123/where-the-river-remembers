@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { WORLD_BOUNDS, LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, PALETTE } from './world-data.js';
-import { placeModel } from './assets.js';
+import { placeModel, placeModelBatch, mergeGeometries } from './assets.js';
+import { flagstone } from './proc-textures.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -67,13 +68,32 @@ function ribbonGeometry(points, width, lift = 0) {
   return g;
 }
 
+// ambientCG CC0 512px color maps, paths relative to the page base (game/index.html).
+function loadMap(name) {
+  const map = new THREE.TextureLoader().load(`assets/textures/${name}.jpg`);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  return map;
+}
+function polyLength(points) {
+  let len = 0;
+  for (let i = 1; i < points.length; i++) len += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+  return len;
+}
+
 export function buildTerrain(scene, assets = null) {
+  sceneModelBatches._parent = scene;
   const cols = 240, rows = 160;
   const geo = new THREE.PlaneGeometry(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, cols, rows);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, colors = [];
-  const sand = new THREE.Color(PALETTE.sand), grass = new THREE.Color(0x2e7d3a), meadow = new THREE.Color(0x4f9d41);
-  const sage = new THREE.Color(0x6f9d64), warmMeadow = new THREE.Color(0x87a83e);
+  const grassMap = loadMap('grass');
+  // Plane UVs span 0..1 across the whole world: one grass tile per 24 world units (soft detail, not noise).
+  grassMap.repeat.set((WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) / 24, (WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ) / 24);
+  // Pale zone tints: they multiply the grass map and a >1 material color, so keep them bright/cheer.
+  const sand = new THREE.Color(0xe8d9ae), grass = new THREE.Color(0x9fd97e), meadow = new THREE.Color(0xb5e58e);
+  const sage = new THREE.Color(0xaed69a), warmMeadow = new THREE.Color(0xd3e29a);
   const rock = new THREE.Color(0x696579), path = new THREE.Color(0xb98a5a);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = terrainHeight(x, z);
@@ -89,10 +109,64 @@ export function buildTerrain(scene, assets = null) {
     colors.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); pos.needsUpdate = true; geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  // Bright map-tint (values >1 compensate the dark photographic grass map x vertex colors); if the texture loads slowly or fails, terrain still renders light.
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grassMap, color: new THREE.Color(1.55, 1.6, 1.45), roughness: 1, metalness: 0 });
+  const ground = new THREE.Mesh(geo, groundMat);
   ground.receiveShadow = true; scene.add(ground);
   scatterNature(scene, assets);
   return ground;
+}
+
+// Living water: procedural canvas textures (no external files), two scrolling streak
+// layers, flowing bank foam, fresnel/flood tint via onBeforeCompile (fog & lights stay
+// consistent because the base mesh remains a MeshStandardMaterial).
+function makeCanvasTexture(draw) {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+  draw(canvas.getContext('2d'));
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+function drawStreaks(g, seed, rows, alpha) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
+  const rnd = seeded(seed);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < rows; i++) {
+    const x = rnd() * 128, y = rnd() * 128, len = 14 + rnd() * 60, th = 1 + rnd() * 2;
+    g.globalAlpha = alpha * (0.4 + rnd() * 0.6);
+    for (const xx of [x, x - 128, x + 128]) { g.fillRect(xx - len, y, len, th); g.fillRect(xx, y, len, th); } // x-wrap so scrolling tiles seamlessly
+  }
+  g.globalAlpha = 1;
+}
+function drawFoamSpeckles(g, seed) {
+  g.fillStyle = '#4d4d4d'; g.fillRect(0, 0, 128, 128); // dim base keeps the ribbon visible between speckles
+  const rnd = seeded(seed);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 140; i++) {
+    const x = rnd() * 128, y = rnd() * 128, r = 1 + rnd() * 2.6;
+    g.globalAlpha = 0.35 + rnd() * 0.55;
+    for (const [xx, yy] of [[x, y], [x - 128, y], [x + 128, y], [x, y - 128], [x, y + 128]]) {
+      g.beginPath(); g.arc(xx, yy, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.globalAlpha = 1;
+}
+let waterAnim = null;
+// Scene-level InstancedMesh batches: registry is filled during scatter/routes and flushed
+// after each phase. Placements use the exact same opts objects placeModel took.
+const sceneModelBatches = new Map();
+function registerSceneModel(key, p, opts = {}) {
+  const id = key + '|' + (opts.tint || 0) + '|' + (opts.shadow !== false ? 1 : 0);
+  if (!sceneModelBatches.has(id)) sceneModelBatches.set(id, { key, opts: { tint: opts.tint, shadow: opts.shadow }, placements: [] });
+  sceneModelBatches.get(id).placements.push(p);
+}
+function flushSceneModelBatches(assets) {
+  for (const b of sceneModelBatches.values()) {
+    if (!placeModelBatch(assets, b.key, sceneModelBatches._parent, b.placements, b.opts)) {
+      for (const p of b.placements) placeModel(assets, b.key, sceneModelBatches._parent, p, b.opts); // model missing: keep old behaviour
+    }
+  }
+  sceneModelBatches.clear();
 }
 
 export function buildWater(scene) {
@@ -106,8 +180,37 @@ export function buildWater(scene) {
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, 0.42);
   p.needsUpdate = true; geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x0c7386, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.96, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x30a69f, roughness: 0.38, metalness: 0, transparent: true, opacity: 0.96, side: THREE.DoubleSide }); // HSL(0.49, 0.55, 0.42) teal; main.js deepens it per-frame
+  // Grazing-angle warm tint + flood deepening. Fresnel is computed per-vertex (the water is a
+  // flat ribbon) and passed as a varying, then mixed into diffuseColor at the color_fragment
+  // point. No writes to the emission chain: this three build's physical fragment declares
+  // totalEmissiveRadiance (not totalEmission), so the old injection failed to compile and the
+  // water rendered as a grey sheet. Fog & lights stay standard.
+  const uFlood = { value: 0 };
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uFlood = uFlood;
+    shader.vertexShader = 'varying float vWaterFres;\n' + shader.vertexShader.replace(
+      'vViewPosition = - mvPosition.xyz;',
+      `vViewPosition = - mvPosition.xyz;
+	vWaterFres = pow(1.0 - saturate(dot(normalize(vNormal), normalize(-vViewPosition))), 4.0);`);
+    shader.fragmentShader = 'uniform float uFlood;\nvarying float vWaterFres;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.45, 0.78, 0.76), uFlood); // flood deepening
+	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.12 * mix(1.0, 0.45, uFlood); // warm glints at grazing view angles (reduced: base surface reads teal, not grey)`);
+  };
   const water = new THREE.Mesh(geo, mat); water.receiveShadow = true; scene.add(water);
+  // Two subtle streak layers just above the base surface, opposite drift directions.
+  const layers = [];
+  const addStreakLayer = (draw, repeatX, color, opacity, y) => {
+    const tex = makeCanvasTexture(draw);
+    tex.repeat.set(repeatX, 1);
+    const m = new THREE.MeshStandardMaterial({ color, alphaMap: tex, transparent: true, opacity, depthWrite: false, roughness: 0.12, metalness: 0, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo.clone(), m);
+    mesh.position.y = y; mesh.renderOrder = 2; water.add(mesh); // rides the tide height with the base mesh
+    layers.push({ tex, m, base: new THREE.Color(color) });
+  };
+  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0xe6fbf6, 0.10, 0.02);
+  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0x9fd8cf, 0.08, 0.045);
   // Bright-cyan skiff lane ribbon, flat on the water surface.
   const lanePoints = [];
   for (let x = -260; x <= 160; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
@@ -117,31 +220,48 @@ export function buildWater(scene) {
   lp.needsUpdate = true; laneGeo.computeVertexNormals();
   const lane = new THREE.Mesh(laneGeo, new THREE.MeshStandardMaterial({ color: 0x41e8ff, emissive: 0x0f6d80, emissiveIntensity: 0.5, roughness: 0.25, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
   lane.renderOrder = 1; scene.add(lane);
+  const texFoam = makeCanvasTexture(g => drawFoamSpeckles(g, 0xf01));
+  texFoam.repeat.set(32, 1);
+  const foamMats = [];
   for (const edge of [-1, 1]) {
     const bankPoints = points.map(p => ({ x: p.x, z: p.z + edge * 24 }));
-    const foam = new THREE.Mesh(ribbonGeometry(bankPoints, 2.2, 0.22), new THREE.MeshStandardMaterial({ color: 0xc8eee0, roughness: 0.82, transparent: true, opacity: 0.78, side: THREE.DoubleSide }));
-    foam.renderOrder = 1; scene.add(foam);
+    const foamMat = new THREE.MeshStandardMaterial({ color: 0xc8eee0, alphaMap: texFoam, roughness: 0.82, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+    const foam = new THREE.Mesh(ribbonGeometry(bankPoints, 2.2, 0.22), foamMat);
+    foam.renderOrder = 1; scene.add(foam); foamMats.push(foamMat);
   }
-  const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.35, transparent: true, opacity: 0.5, roughness: 0.2, side: THREE.DoubleSide });
+  // One merged ribbon instead of 28 separate streak meshes: identical material, static.
+  const sparkleGeos = [];
   for (let i = 0; i < 28; i++) {
     const x = -420 + i * 31, z = riverZ(x) + ((i % 3) - 1) * 7;
-    const streak = ribbonGeometry([{ x, z }, { x: x + 7 + (i % 4) * 2, z: riverZ(x + 7) + ((i % 3) - 1) * 7 }], 0.9 + (i % 3) * 0.35, 0.48);
-    scene.add(new THREE.Mesh(streak, sparkle));
+    sparkleGeos.push(ribbonGeometry([{ x, z }, { x: x + 7 + (i % 4) * 2, z: riverZ(x + 7) + ((i % 3) - 1) * 7 }], 0.9 + (i % 3) * 0.35, 0.48));
   }
+  const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.35, transparent: true, opacity: 0.5, roughness: 0.2, side: THREE.DoubleSide });
+  scene.add(new THREE.Mesh(mergeGeometries(sparkleGeos), sparkle));
+  waterAnim = { uFlood, layers, texFoam, foamMats };
   return water;
 }
 
+// Per-frame water animation; called from main.js animate. flood = tide.level (0..1).
+export function updateWater(t, flood = 0) {
+  if (!waterAnim) return;
+  const { uFlood, layers, texFoam, foamMats } = waterAnim;
+  uFlood.value = flood;
+  layers[0].tex.offset.x = (t * 0.0062) % 1;                    // broad streaks drift one way
+  layers[1].tex.offset.x = ((-t * 0.0115) % 1 + 1) % 1;         // fine streaks counter-drift
+  texFoam.offset.x = (t * 0.014) % 1;                            // foam flows along the banks
+  for (const layer of layers) layer.m.color.copy(layer.base).multiplyScalar(1 - 0.3 * flood);
+  foamMats.forEach((m, i) => { m.opacity = 0.36 + 0.10 * Math.sin(t * 1.35 + i * 1.9); });
+}
+
 function lanternPost(scene, x, z, scale = 1, assets = null) {
-  if (assets) {
+  if (assets && assets.models.has('fantasy/lantern')) {
     const y = terrainHeight(x, z);
-    const lantern = placeModel(assets, 'fantasy/lantern', scene, { x, y, z, height: 4.6 * scale });
-    if (lantern) {
-      const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.3 * scale, 1), new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 }));
-      glow.position.set(x, y + 4.35 * scale, z);
-      glow.userData.glow = true;
-      scene.add(glow);
-      return;
-    }
+    registerSceneModel('fantasy/lantern', { x, y, z, height: 4.6 * scale });
+    const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.3 * scale, 1), new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 }));
+    glow.position.set(x, y + 4.35 * scale, z);
+    glow.userData.glow = true;
+    scene.add(glow);
+    return;
   }
   const wood = material(0x60432d), brass = material(0xb67b43), glowMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9c3c, emissiveIntensity: 1.8, roughness: 0.35 });
   const y = terrainHeight(x, z);
@@ -152,7 +272,8 @@ function lanternPost(scene, x, z, scale = 1, assets = null) {
 }
 
 export function buildRoutes(scene, assets = null) {
-  const dirt = material(0x927052), stoneMats = [0xd2c29d, 0xe2d0a5, 0xbeb394].map(c => material(c));
+  sceneModelBatches._parent = scene;
+  const stoneMats = [0xd2c29d, 0xe2d0a5, 0xbeb394].map(c => material(c));
   const stoneGeo = new THREE.CylinderGeometry(1, 1, 0.2, 7);
   const lowTrailPoints = [];
   for (let i = 0; i < LOW_CAUSEWAY_ROUTE.length - 1; i++) {
@@ -160,7 +281,12 @@ export function buildRoutes(scene, assets = null) {
     for (let j = 0; j < steps; j++) { const t = j / steps; lowTrailPoints.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) }); }
   }
   lowTrailPoints.push(LOW_CAUSEWAY_ROUTE.at(-1));
-  scene.add(new THREE.Mesh(ribbonGeometry(lowTrailPoints, 5.5, 0.14), dirt));
+  // Gravel causeway: lightest route — pale tint, ~16-unit square tiles along the ribbon.
+  const fs = flagstone();
+  const gravelMap = fs.map.clone(), gravelNormal = fs.normalMap.clone(), gravelRough = fs.roughnessMap.clone();
+  for (const m of [gravelMap, gravelNormal, gravelRough]) { m.repeat.set(polyLength(lowTrailPoints) / 18, 5.5 / 18); m.needsUpdate = true; }
+  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelMap, normalMap: gravelNormal, roughnessMap: gravelRough, color: 0xfff2da, roughness: 1, metalness: 0 });
+  scene.add(new THREE.Mesh(ribbonGeometry(lowTrailPoints, 5.5, 0.14), gravelMat));
   LOW_CAUSEWAY_ROUTE.forEach((p, i) => {
     const y = terrainHeight(p.x, p.z);
     const r = 5.6 + (i % 3) * 0.55;
@@ -185,9 +311,12 @@ export function buildRoutes(scene, assets = null) {
     for (let j = 0; j < steps; j++) { const t = j / steps; trailPoints.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) }); }
   }
   trailPoints.push(HIGH_TERRACE_ROUTE.at(-1));
-  // Stepped terrace ribbon: wider sage-green band under a narrower raised tan center.
-  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 9.5, 0.18), material(0x7fa160)));
-  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 4.2, 0.3), material(0xc9a26b)));
+  // Stepped terrace ribbon: wider sage-green band under a narrower raised tan center (dirt-mapped).
+  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 9.5, 0.18), material(0xaed69a)));
+  const dirtMap = loadMap('dirt');
+  dirtMap.repeat.set(polyLength(trailPoints) / 24, 4.2 / 24);
+  const dirtMat = new THREE.MeshStandardMaterial({ map: dirtMap, color: 0xe8c491, roughness: 1, metalness: 0 });
+  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 4.2, 0.3), dirtMat));
   HIGH_TERRACE_ROUTE.forEach((p, i) => { if (i % 3 === 0) lanternPost(scene, p.x - 5, p.z + 1, 0.78, assets); });
 
   // Raised timber bridge spans the river at the terrace fork.
@@ -203,9 +332,10 @@ export function buildRoutes(scene, assets = null) {
   for (const side of [-1, 1]) addMesh(scene, new THREE.BoxGeometry(0.36, 0.34, 48), bridgeRail, bridge.x + side * 3.2, deckY + 0.86, bridge.z);
   if (assets) {
     for (const z of [34, 44, 54, 64, 74]) for (const side of [-1, 1]) placeModel(assets, 'nature/bridge_side_wood', scene, { x: bridge.x + side * 4.4, y: 0.7, z, scale: 3.4, ry: Math.PI / 2 });
-    for (const z of [36, 46, 56, 66]) for (const side of [-1, 1]) placeModel(assets, 'fantasy/fence', scene, { x: bridge.x + side * 3.6, y: deckY + 0.1, z, height: 3.2, ry: Math.PI / 2 });
+    for (const z of [36, 46, 56, 66]) for (const side of [-1, 1]) registerSceneModel('fantasy/fence', { x: bridge.x + side * 3.6, y: deckY + 0.1, z, height: 3.2, ry: Math.PI / 2 });
   }
   lanternPost(scene, bridge.x - 6, bridge.z - 24, 0.85, assets); lanternPost(scene, bridge.x + 6, bridge.z + 24, 0.85, assets);
+  flushSceneModelBatches(assets);
 }
 
 function scatterNature(scene, assets) {
@@ -214,8 +344,7 @@ function scatterNature(scene, assets) {
     // Real-model scatter: same exclusion rules, far fewer draw calls.
     const rockKeys = ['nature/rock_largeA', 'nature/stone_largeA', 'pirate/rocks-a', 'pirate/rocks-b', 'pirate/rocks-c', 'fantasy/rock-large'];
     let placed = 0;
-    const put = (key, opts) => { if (placeModel(assets, key, scene, opts)) placed++;
-    };
+    const put = (key, p) => { registerSceneModel(key, p); placed++; };
     const fieldExcluded = (x, z) =>
       Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112) ||
       routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26;
@@ -224,28 +353,28 @@ function scatterNature(scene, assets) {
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
       if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
-      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
-      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
+      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
     }
     const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
     for (let i = 0; i < 90; i++) {
       const route = routes[i % routes.length], index = Math.floor(rand() * (route.length - 1)), a = route[index], b = route[index + 1], t = rand();
       const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, side = rand() < 0.5 ? -1 : 1, offset = side * (8 + rand() * 13);
       const x = a.x + dx * t + dz / len * offset, z = a.z + dz * t - dx / len * offset, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
       if (i % 3 === 0) put((i / 3) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
       if (i % 9 === 0) put('nature/mushroom_red', { x, y, z, height: 1.3, ry: rand() * Math.PI * 2 });
     }
     for (let i = 0; i < 46; i++) {
       const a = rand() * Math.PI * 2, r = 7 + rand() * 32, x = Math.cos(a) * r, z = 118 + Math.sin(a) * r, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
       if (i % 4 === 0) put((i / 4) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
-      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8fca7d });
+      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x2a4a24 });
     }
     for (let i = 0; i < 90; i++) {
       const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
       if (z < -295 || z > 295) continue;
-      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0xa9d68f, shadow: false });
+      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0x35542c, shadow: false });
     }
     for (let i = 0; i < 18; i++) {
       const x = -435 + rand() * 870, z = -285 + rand() * 570;
@@ -253,10 +382,12 @@ function scatterNature(scene, assets) {
       const y = terrainHeight(x, z) - 0.15;
       put(i % 2 === 0 ? 'nature/stump_round' : 'nature/log', { x, y, z, height: i % 2 === 0 ? 2.2 : 1.8, ry: rand() * Math.PI * 2 });
     }
-    console.info('[terrain] model scatter placements:', placed, '/ 394 attempts');
+    console.info('[terrain] model scatter placements:', placed, '/ 394 attempts, instanced in', sceneModelBatches.size, 'draw calls');
+    flushSceneModelBatches(assets);
+    addGrassTufts(scene, rand);
     return;
   }
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x2e7d3a), material(0x3f8f45), material(0x4f9d41)];
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x1c4d1e), material(0x245c22), material(0x173f1a)];
   for (let i = 0; i < 170; i++) {
     const x = -435 + rand() * 870, z = -285 + rand() * 570;
     if (Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112)) continue;
@@ -300,4 +431,78 @@ function scatterNature(scene, assets) {
       addScatter(scene, new THREE.ConeGeometry(0.2 + rand() * 0.14, h, 5), reedMat, rx, terrainHeight(rx, rz) + h / 2, rz, 1, 1, 1, rand() * 0.3);
     }
   }
+  addGrassTufts(scene, rand);
+}
+
+// Instanced grass tufts: one blade geometry, three InstancedMeshes (one per green material)
+// = 3 draw calls for ~1500 blades. Excluded from route ribbons, water, the spawn/market
+// plaza and the causeway by the same distance rules the model scatter uses.
+const grassWindTime = { value: 0 };
+export function updateGrassWind(t) { grassWindTime.value = t; }
+function makeTuftMaterial(color, idx) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92 });
+  m.customProgramCacheKey = () => 'grassWind-' + idx;
+  m.onBeforeCompile = shader => {
+    shader.uniforms.uGrassTime = grassWindTime; // shared time uniform, driven from main.js animate
+    shader.vertexShader = 'uniform float uGrassTime;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `
+vec4 mvPosition = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+	mvPosition = instanceMatrix * mvPosition;
+#endif
+	{
+		float gwLift = smoothstep( 0.05, 0.95, transformed.y ); // local blade height: base pinned, tip full sway
+		float gwPhase = mvPosition.x * 0.35 + mvPosition.z * 0.27; // phase from instance world position
+		mvPosition.x += sin( uGrassTime * 1.6 + gwPhase ) * 0.09 * gwLift;
+		mvPosition.z += cos( uGrassTime * 1.25 + gwPhase ) * 0.065 * gwLift;
+	}
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return m;
+}
+function addGrassTufts(scene, rand) {
+  const bladeGeo = new THREE.ConeGeometry(0.32, 1, 4, 1);
+  bladeGeo.translate(0, 0.5, 0); // base at y=0 so wind lift weights the blade tip, not the root
+  const mats = [makeTuftMaterial(0x1c4d1e, 0), makeTuftMaterial(0x245c22, 1), makeTuftMaterial(0x173f1a, 2)]; // existing darkened greens, keep variation
+  const tuftExcluded = (x, z) =>
+    Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 ||
+    routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 12 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 12;
+  const slots = [];
+  const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
+  for (let i = 0; i < 1150; i++) { // corridor bands hugging both routes, off the ribbons
+    const route = routes[i % routes.length], idx = Math.floor(rand() * (route.length - 1)), a = route[idx], b = route[idx + 1], t = rand();
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, side = rand() < 0.5 ? -1 : 1, off = side * (13 + rand() * 13);
+    const x = a.x + dx * t + dz / len * off, z = a.z + dz * t - dx / len * off;
+    if (tuftExcluded(x, z)) continue;
+    slots.push([x, z, 0.7 + rand() * 0.9, 1 + Math.floor(rand() * 2)]);
+  }
+  for (let i = 0; i < 620; i++) { // ring around spawn/plaza (plaza interior excluded)
+    const a = rand() * Math.PI * 2, r = 34 + rand() * 36, x = Math.cos(a) * r, z = 118 + Math.sin(a) * r;
+    if (tuftExcluded(x, z)) continue;
+    slots.push([x, z, 0.7 + rand() * 0.9, 1 + Math.floor(rand() * 2)]);
+  }
+  for (let i = 0; i < 240; i++) { // ring around the Ember Market landmark
+    const a = rand() * Math.PI * 2, r = 8 + rand() * 18, x = 225 + Math.cos(a) * r, z = 72 + Math.sin(a) * r;
+    if (tuftExcluded(x, z)) continue;
+    slots.push([x, z, 0.7 + rand() * 0.9, 1 + Math.floor(rand() * 2)]);
+  }
+  const byMat = [[], [], []];
+  let total = 0;
+  for (const [x, z, h, n] of slots) for (let k = 0; k < n; k++) byMat[total++ % 3].push([x, z, h]);
+  const dummy = new THREE.Object3D();
+  let placed = 0;
+  byMat.forEach((list, i) => {
+    const mesh = new THREE.InstancedMesh(bladeGeo, mats[i], list.length);
+    list.forEach((p, j) => {
+      const [px, pz, ph] = p;
+      dummy.position.set(px, terrainHeight(px, pz) - 0.04, pz);
+      dummy.scale.set(0.75 + rand() * 0.5, ph, 0.75 + rand() * 0.5);
+      dummy.rotation.y = rand() * Math.PI;
+      dummy.updateMatrix(); mesh.setMatrixAt(j, dummy.matrix);
+    });
+    mesh.castShadow = false; mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh); placed += list.length;
+  });
+  console.info('[terrain] instanced grass tufts:', placed, 'blades in 3 draw calls');
 }

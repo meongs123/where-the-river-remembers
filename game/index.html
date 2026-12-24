@@ -32,6 +32,8 @@
 #game-overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:#081414aa;pointer-events:none;text-shadow:0 2px 8px #091313}
 #loading{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:#182c2e}
 #loading.hidden{display:none}
+#graphics-btn{position:fixed;bottom:70px;right:14px;z-index:20;pointer-events:auto;font:13px Georgia,"Times New Roman",serif;letter-spacing:.03em;color:#f0e2c8;background:rgba(18,16,24,.82);border:1px solid #b38a4e;border-radius:8px;padding:7px 13px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#graphics-btn:hover{color:#fff3d8;border-color:#d3a75e}
 #loading-panel{width:min(430px,calc(100vw - 36px));padding:22px 28px;text-align:center;border:1px solid #d3a75e;background:linear-gradient(145deg,#302921f5,#182b2df5);box-shadow:0 14px 55px #071010cc,inset 0 0 0 3px #241f19aa;border-radius:4px;font-family:Georgia,"Times New Roman",serif}
 #loading-text{margin:0;color:#f4dfb6;font-size:19px;letter-spacing:.035em}
 #game-overlay.visible{display:flex;pointer-events:auto}#overlay-panel{width:min(430px,calc(100vw - 36px));padding:22px 28px;text-align:center;border:1px solid #d3a75e;background:linear-gradient(145deg,#302921f5,#182b2df5);box-shadow:0 14px 55px #071010cc,inset 0 0 0 3px #241f19aa;border-radius:4px;cursor:pointer}
@@ -57,6 +59,7 @@
 </div>
 <div id="game-overlay" role="button" aria-label="Play again"><section id="overlay-panel"><h1 id="overlay-title"></h1><p id="overlay-copy"></p><p id="overlay-hint">Press R or click to play again</p></section></div>
 <div id="loading"><div id="loading-panel"><p id="loading-text">Loading the valley…</p></div></div>
+<button id="graphics-btn">Graphics: Auto</button>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <script type="module" src="src/main.js"></script>
 </body>
