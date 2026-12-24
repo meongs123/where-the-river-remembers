@@ -33,11 +33,11 @@ function buildRibbon(route, width, y) {
 export function createTide(scene) {
   const state = { level: 0, waterY: 0.35, flooded: false, phase: 'low', secondsToFlood: 18, label: 'TIDE FLOODS IN 0:18' };
 
-  const BASE_Y = 1.15; // just above the causeway stones
-  const RISE = 0.9;    // ribbon rises slightly with tide level
+  const BASE_Y = 0.95; // just above the causeway stones
+  const RISE = 0.75;    // ribbon rises slightly with tide level
 
   const outerMat = new THREE.MeshStandardMaterial({
-    color: 0xeafff8,
+    color: 0xe8dcc0,
     roughness: 0.55,
     transparent: true,
     opacity: 0,
@@ -45,7 +45,7 @@ export function createTide(scene) {
     side: THREE.DoubleSide,
   });
   const innerMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xfff6e0,
     roughness: 0.4,
     transparent: true,
     opacity: 0,
@@ -54,9 +54,9 @@ export function createTide(scene) {
   });
 
   const foam = new THREE.Group();
-  const outer = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 9, BASE_Y), outerMat);
+  const outer = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 7, BASE_Y), outerMat);
   outer.renderOrder = 1;
-  const inner = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 4, BASE_Y), innerMat);
+  const inner = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 3.2, BASE_Y), innerMat);
   inner.renderOrder = 1;
   foam.add(outer, inner);
   foam.visible = false;
@@ -83,8 +83,8 @@ export function createTide(scene) {
       const seconds = state.secondsToFlood;
       state.label = `TIDE FLOODS IN ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
-    outerMat.opacity = level * 0.55;
-    innerMat.opacity = level * 0.5;
+    outerMat.opacity = level * 0.22;
+    innerMat.opacity = level * 0.16;
     const y = BASE_Y + level * RISE;
     outer.geometry.attributes.position.array.forEach((_, i, arr) => { if (i % 3 === 1) arr[i] = y; });
     inner.geometry.attributes.position.array.forEach((_, i, arr) => { if (i % 3 === 1) arr[i] = y; });

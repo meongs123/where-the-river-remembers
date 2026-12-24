@@ -51,7 +51,7 @@ function glow(parent, color, x, y, z, radius = 1.15, height = 13) {
   beam.userData.beacon = true; beam.renderOrder = 4;
   const orb = mesh(parent, new THREE.IcosahedronGeometry(1.55, 1), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.8, roughness: 0.22 }), x, y + height + 1.8, z);
   orb.userData.glow = true;
-  const light = new THREE.PointLight(color, 2.1, 54, 2); light.position.set(x, y + height + 1.8, z); parent.add(light);
+  const light = new THREE.PointLight(color, 2.8, 64, 2); light.position.set(x, y + height + 1.8, z); parent.add(light);
   return beam;
 }
 function lantern(parent, x, y, z, s = 1) {
@@ -115,7 +115,7 @@ function buildHouseModel(parent, assets, { x = 0, z = 0, h = 11, ry = 0, tint, r
 // static blade reach ~23.9 units. Spin a matching 4-blade frame 0.3 ahead so it reads as one
 // windmill with moving blades from spawn.
 function addWindmillRotor(g, updates) {
-  const R = 26.3, y0 = 1.5, hubHalf = 1.2, tipHalf = 6.8;
+  const R = 24, y0 = 1.5, hubHalf = 1.2, tipHalf = 5.8;
   const rotor = new THREE.Group(); rotor.position.set(0, 33.0, -0.46 - 0.3); g.add(rotor);
   const len = R - y0, lean = Math.atan2(tipHalf - hubHalf, len), railLen = Math.hypot(len, tipHalf - hubHalf);
   for (let k = 0; k < 4; k++) {
@@ -125,7 +125,7 @@ function addWindmillRotor(g, updates) {
       rail.rotation.z = -side * lean;
     }
     // Cream canvas slats between the rails, tapering with the blade, plus a tip cap.
-    for (const sy of [7, 13, 19, 25]) box(arm, cream, 0, sy, 0, 2 * (hubHalf + (tipHalf - hubHalf) * (sy - y0) / len), 3.1, 0.22);
+    for (const sy of [6, 11, 16, 21]) box(arm, cream, 0, sy, 0, 2 * (hubHalf + (tipHalf - hubHalf) * (sy - y0) / len), 3.1, 0.22);
     box(arm, cream, 0, R - 0.35, 0, tipHalf * 2 - 0.4, 1.1, 0.3);
   }
   const cap = mesh(rotor, new THREE.CylinderGeometry(2.1, 2.3, 0.55, 14), wood, 0, 0, -0.15); cap.rotation.x = Math.PI / 2;
@@ -139,7 +139,7 @@ function buildWindmillModel(g, updates, assets) {
   addWindmillRotor(g, updates);
   buildHouseModel(g, assets, { x: -22, z: 5, h: 11, ry: 0.5 });
   buildHouseModel(g, assets, { x: 22, z: -5, h: 10, ry: -0.8, tint: 0xffe2c4 });
-  for (let x = -30; x <= 30; x += 7.5) registerModel('fantasy/fence', g, { x, z: 23, height: 3.1, ry: 0 });
+  for (let x = -30; x <= 30; x += 7.5) registerModel('fantasy/fence', g, { x, y: -0.45, z: 23, height: 3.1, ry: 0 });
   placeModel(assets, 'fantasy/cart', g, { x: 13, z: 16, height: 2.7, ry: 0.8 });
   placeModel(assets, 'fantasy/hedge', g, { x: -14, z: 16, height: 1.6, ry: 0.4 });
   placeModel(assets, 'fantasy/hedge', g, { x: 16, z: 20, height: 1.6, ry: -0.3 });
@@ -168,31 +168,31 @@ function buildWindmill(g, updates, assets) {
     box(g, roof, x, 10.3 * sc, z, 16 * sc, 1.3 * sc, 12 * sc, -0.28);
     box(g, windowMat, x - 3 * sc, 6 * sc, z + 5.1 * sc, 1.4 * sc, 1.8 * sc, 0.2);
   }
-  for (let i = 0; i < 7; i++) box(g, stone, -30 + i * 10, 1.3, 22, 10, 2.6 + (i % 2), 2.2);
+  for (let i = 0; i < 7; i++) box(g, stone, -30 + i * 10, 0.85, 23, 10, 2.6 + (i % 2), 2.2);
 }
 function buildObservatoryModel(g, assets) {
-  const house = buildHouseModel(g, assets, { h: 15, ry: 0.15, roof: false });
+  const house = buildHouseModel(g, assets, { h: 17, ry: 0.15, roof: false });
   if (!house) return false;
   // Smaller glass dome over the structure: faint cyan shell with brass equator and meridian ribs.
-  const dome = mesh(g, new THREE.SphereGeometry(11.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('glass', 0x9fd8d2, 0.12, { transparent: true, opacity: 0.35, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 15.2, 0);
+  const dome = mesh(g, new THREE.SphereGeometry(13, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('glass', 0x9fd8d2, 0.12, { transparent: true, opacity: 0.35, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 17.2, 0);
   dome.castShadow = false;
-  const ring = mesh(g, new THREE.TorusGeometry(11.5, 0.6, 10, 56), brass, 0, 15.4, 0); ring.rotation.x = Math.PI / 2; ring.castShadow = false;
-  const ribGeometry = new THREE.TorusGeometry(11.5, 0.35, 8, 32, Math.PI);
+  const ring = mesh(g, new THREE.TorusGeometry(13, 0.6, 10, 56), brass, 0, 17.4, 0); ring.rotation.x = Math.PI / 2; ring.castShadow = false;
+  const ribGeometry = new THREE.TorusGeometry(13, 0.35, 8, 32, Math.PI);
   for (let i = 0; i < 8; i++) {
-    const rib = mesh(g, ribGeometry, brass, 0, 15.2, 0);
+    const rib = mesh(g, ribGeometry, brass, 0, 17.2, 0);
     rib.castShadow = false;
     rib.rotation.set(Math.PI / 2, 0, i * Math.PI / 8);
   }
   // Telescope: brass tube angled up out of the dome, dark eyepiece crowning it.
-  const tube = cyl(g, brass, 5, 25.5, 0, 1.05, 1.35, 17, 12); tube.rotation.z = -0.85;
-  const eyepiece = cyl(g, shadowStone, 11.8, 31.8, 0, 0.8, 0.8, 2.6, 10); eyepiece.rotation.z = -0.85;
-  cyl(g, wood, 0, 19.5, 0, 1.6, 1.6, 5, 10);
-  box(g, brass, -3.2, 22, 0, 2.6, 1.4, 0.9);
+  const tube = cyl(g, brass, 5.6, 28.5, 0, 1.05, 1.35, 19, 12); tube.rotation.z = -0.85;
+  const eyepiece = cyl(g, shadowStone, 13.2, 35.5, 0, 0.8, 0.8, 2.6, 10); eyepiece.rotation.z = -0.85;
+  cyl(g, wood, 0, 21.5, 0, 1.6, 1.6, 5.5, 10);
+  box(g, brass, -3.6, 24.5, 0, 2.6, 1.4, 0.9);
   placeModel(assets, 'fantasy/banner-red', g, { x: -15, z: 9, height: 11, ry: 0.5 });
   registerModel('fantasy/lantern', g, { x: 13, z: 10, height: 4.6 });
   registerModel('fantasy/lantern', g, { x: -13, z: -8, height: 4.6 });
   placeModel(assets, 'nature/stone_largeA', g, { x: 16, z: -9, height: 4.5, ry: 1.4 });
-  for (let x = -16; x <= 16; x += 8) registerModel('fantasy/fence', g, { x, z: 17, height: 3.1, ry: -x * 0.02 });
+  for (let x = -16; x <= 16; x += 8) registerModel('fantasy/fence', g, { x, y: -0.45, z: 19, height: 3.1, ry: -x * 0.02 });
   return true;
 }
 function buildObservatory(g, updates, assets) {
@@ -279,7 +279,6 @@ function buildMarketModel(g, assets) {
   if (stalls.every(s => !s)) return false;
   placeModel(assets, 'fantasy/stall', g, { x: 0, z: 8.5, height: 3.4, ry: Math.PI / 2 });
   placeModel(assets, 'fantasy/cart', g, { x: 25, z: 11, height: 2.8, ry: -0.7 });
-  placeModel(assets, 'fantasy/fountain-center', g, { x: 0, z: 19, scale: 8, y: 0.08 });
   placeModel(assets, 'fantasy/banner-green', g, { x: -28, z: -7, height: 11, ry: 0.4 });
   placeModel(assets, 'fantasy/banner-red', g, { x: 28, z: -7, height: 11, ry: -0.4 });
   // Goods scattered around the stalls.
@@ -302,8 +301,8 @@ function buildMarketModel(g, assets) {
   placeModel(assets, 'fantasy/hedge', g, { x: 24, z: 16, height: 1.6, ry: -0.2 });
   // Cobble plaza under the stalls
   {
-    const side = 44, cz = 8;
-    const geo = new THREE.PlaneGeometry(side, side, 24, 24);
+    const radius = 21, cz = 8;
+    const geo = new THREE.CircleGeometry(radius, 48);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -313,32 +312,37 @@ function buildMarketModel(g, assets) {
     pos.needsUpdate = true;
     const fs = flagstone();
     const plazaMap = fs.map.clone(), plazaNormal = fs.normalMap.clone(), plazaRough = fs.roughnessMap.clone();
-    for (const m of [plazaMap, plazaNormal, plazaRough]) { m.repeat.set(1.3, 1.3); m.needsUpdate = true; }
+    for (const m of [plazaMap, plazaNormal, plazaRough]) { m.repeat.set(2.6, 2.6); m.needsUpdate = true; }
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const ctx = c.getContext('2d');
     const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
     grad.addColorStop(0, 'rgb(255,255,255)');
-    grad.addColorStop(0.35, 'rgb(255,255,255)');
-    grad.addColorStop(0.85, 'rgb(0,0,0)');
+    grad.addColorStop(0.62, 'rgb(255,255,255)');
+    grad.addColorStop(0.95, 'rgb(0,0,0)');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
+    const foundation = new THREE.Mesh(new THREE.CylinderGeometry(20.5, 21.5, 1.1, 36), new THREE.MeshStandardMaterial({ color: 0x9a8a72, roughness: 1 }));
+    foundation.position.set(0, terrainHeight(g.position.x, g.position.z + cz) - g.position.y - 0.45, cz);
+    foundation.scale.set(1.28, 1, 0.95);
+    foundation.receiveShadow = true;
+    g.add(foundation);
     const plazaMat = new THREE.MeshStandardMaterial({
       map: plazaMap,
-      emissive: 0x8a764f,
-      emissiveIntensity: 0.38,
+      emissive: 0x6b5636,
+      emissiveIntensity: 0.22,
       emissiveMap: plazaMap,
       normalMap: plazaNormal,
       normalScale: new THREE.Vector2(1.4, 1.4),
       roughnessMap: plazaRough,
-      color: 0xe8d8b8,
+      color: new THREE.Color(1.15, 1.05, 0.88),
       roughness: 1,
       alphaMap: new THREE.CanvasTexture(c),
       transparent: true,
       depthWrite: false,
-      renderOrder: 1,
       polygonOffset: true,
       polygonOffsetFactor: -2
     });
     const plaza = new THREE.Mesh(geo, plazaMat);
+    plaza.renderOrder = 1;
     plaza.position.set(0, 0, cz);
     plaza.receiveShadow = true;
     g.add(plaza);
@@ -371,7 +375,7 @@ const TREE_KEYS = ['nature/tree_oak', 'nature/tree_default', 'nature/tree_tall',
 function buildTree(scene, x, z, r, h, autumn, rand, assets) {
   if (assets) {
     const key = TREE_KEYS[Math.floor(rand() * TREE_KEYS.length)];
-    const tint = autumn ? 0xffc490 : (key.startsWith('nature/') ? 0x86b779 : undefined);
+    const tint = autumn ? 0xe8b07e : (key.startsWith('nature/') ? 0xc9a86a : 0xffb873);
     if (assets.models.has(key)) {
       registerModel(key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint });
       return; // trees cast shadows; InstancedMesh keeps castShadow via the batch defaults
@@ -383,18 +387,6 @@ function buildTree(scene, x, z, r, h, autumn, rand, assets) {
   for (let i = 0; i < 4; i++) { const s = r * (0.85 + rand() * 0.15); mesh(group, unitSphere, mat(`leaf-${greens[i % 2]}`, greens[i % 2]), (rand() - 0.5) * r * 0.7, h * (0.56 + i * 0.085), (rand() - 0.5) * r * 0.7, s * (0.85 + rand() * 0.2), s * (0.8 + rand() * 0.18), s * (0.85 + rand() * 0.2)); }
 }
 function buildWell(scene, x, z, ry, assets) {
-  if (assets) {
-    const wy = terrainHeight(x, z);
-    const fountain = placeModel(assets, 'fantasy/fountain-center', scene, { x, y: terrainHeight(x, z) + 0.05, z, scale: 5, ry });
-    if (fountain) {
-      const cos = Math.cos(ry), sin = Math.sin(ry);
-      // World offsets of the local lantern/sign positions, rotated by ry around Y.
-      placeModel(assets, 'fantasy/lantern', scene, { x: x + 3.2 * cos + 0.9 * sin, y: wy, z: z - 3.2 * sin + 0.9 * cos, height: 4 });
-      placeModel(assets, 'nature/sign', scene, { x: x - 3.2 * cos + 0.5 * sin, y: wy, z: z + 3.2 * sin + 0.5 * cos, height: 3.6 });
-      colliders.push({ x, z, r: 3 });
-      return;
-    }
-  }
   const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
   const ring = mesh(g, cachedGeometry('wellRing', () => new THREE.TorusGeometry(2.35, 0.55, 9, 20)), stone, 0, 0.8, 0);
   ring.rotation.x = Math.PI / 2; ring.castShadow = false;
@@ -414,7 +406,7 @@ function buildCottage(scene, x, z, variant, rand, assets) {
   if (assets) {
     const g = new THREE.Group(); g.position.set(x, terrainHeight(x, z), z); g.rotation.y = rand() * Math.PI * 2; scene.add(g);
     buildHouseModel(g, assets, { h: 10.5 + rand() * 2.5, ry: 0, tint: [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc][variant] });
-    placeModel(assets, 'fantasy/fence', g, { x: -7, z: 6, height: 2.9, ry: 0.3 });
+    placeModel(assets, 'fantasy/fence', g, { x: -7, y: -0.5, z: 6, height: 2.9, ry: 0.3 });
     placeModel(assets, 'fantasy/hedge', g, { x: 7, z: 5, height: 1.5 });
     placeModel(assets, 'fantasy/lantern', g, { x: 5.5, z: 7, height: 4.2 });
     colliders.push({ x, z, r: 9 });
@@ -450,8 +442,8 @@ function buildDressing(scene, updates, assets) {
   const shrubMat = mat('midgroundShrub', 0x557650), shrubLight = mat('midgroundShrubLight', 0x71885b);
   for (const [x, z] of [[-160,-8],[164,-12],[-205,-80],[205,-90],[-92,-145],[96,-174]]) {
     if (assets) {
-      placeModel(assets, 'nature/plant_bushLarge', scene, { x, y: terrainHeight(x, z), z, height: 3.6 });
-      placeModel(assets, 'nature/plant_bush', scene, { x: x + 2.6, y: terrainHeight(x + 2.6, z - 0.8), z: z - 0.8, height: 2.6 });
+      placeModel(assets, 'nature/plant_bushLarge', scene, { x, y: terrainHeight(x, z), z, height: 3.6, tint: 0x8a9a68 });
+      placeModel(assets, 'nature/plant_bush', scene, { x: x + 2.6, y: terrainHeight(x + 2.6, z - 0.8), z: z - 0.8, height: 2.6, tint: 0x8a9a68 });
       continue;
     }
     const y = terrainHeight(x, z);
@@ -461,13 +453,18 @@ function buildDressing(scene, updates, assets) {
   homes.forEach(([x,z], i) => buildCottage(scene, x, z, i, rand, assets));
   // Fork marker near spawn; split arrow boards point down each branch.
   const y = terrainHeight(-20, 104), post = new THREE.Group(); post.position.set(-20, y, 104); scene.add(post);
-  cyl(post, wood, 0, 5.5, 0, 0.52, 0.68, 11, 8);
+  cyl(post, mat('darkWood', 0x7d5a38), 0, 5.5, 0, 0.52, 0.68, 11, 8);
   for (const [side, label] of [[-1, 'CAUSEWAY'], [1, 'TERRACE']]) {
-    const x = side * 4.1; box(post, lightWood, x, 7.5, 0, 8.2, 2.0, 0.48);
-    const tip = mesh(post, new THREE.ConeGeometry(0.82, 1, 3), lightWood, x + side * 4.45, 7.5, 0, 1.65, 2.0, 0.6, -side * Math.PI / 2); tip.rotation.z = -side * Math.PI / 2;
-    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 80; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#463829'; ctx.font = 'bold 32px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, 160, 40);
+    const x = side * 4.1; box(post, mat('board', 0xc7a06b, 0.8, { emissive: 0x2a1c0e, emissiveIntensity: 0.35 }), x, 7.5, 0, 8.2, 1.9, 0.48);
+    const tip = mesh(post, new THREE.ConeGeometry(0.82, 1, 3), mat('board'), x + side * 4.45, 7.5, 0, 1.65, 1.9, 0.6, -side * Math.PI / 2); tip.rotation.z = -side * Math.PI / 2;
+    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 80; const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f3e5c3'; ctx.fillRect(0,0,320,80); ctx.strokeStyle = '#463829'; ctx.lineWidth = 6; ctx.strokeRect(3,3,314,74);
+    ctx.fillStyle = '#463829'; ctx.font = 'bold 42px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, 160, 40);
     const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
-    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); sign.position.set(x, 7.5, 0.34); sign.scale.set(7.2, 1.8, 1); post.add(sign);
+    const matS = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.22, side: THREE.FrontSide });
+    for (const z of [0.28, -0.28]) {
+      const sign = box(post, matS, x, 7.5, z, 7.6, 1.9, 0.05, (z < 0 ? Math.PI : 0));
+    }
   }
   // Stone well waymarkers beside the fork, mid-terrace and the harbor approach.
   for (const [wx, wz, wry] of [[14, 96, 0.5], [92, 2, -0.8], [-196, 78, 1.15]]) buildWell(scene, wx, wz, wry, assets);
@@ -480,10 +477,10 @@ function buildDressing(scene, updates, assets) {
       const hasFence = assets.models.has('fantasy/fence');
       if (hasFence) {
         // Fence models spaced along the offset segment instead of posts and planks.
-        const count = Math.max(1, Math.round(len / 7));
+        const count = Math.max(1, Math.round(len / 5.5));
         for (let s = 0; s < count; s++) {
           const t = (s + 0.5) / count, px = THREE.MathUtils.lerp(ax, bx, t), pz = THREE.MathUtils.lerp(az, bz, t);
-          registerModel('fantasy/fence', scene, { x: px, y: terrainHeight(px, pz) - 0.2, z: pz, height: 3.0, ry: -Math.atan2(dz, dx) });
+          registerModel('fantasy/fence', scene, { x: px, y: terrainHeight(px, pz) - 0.55, z: pz, height: 2.7, ry: -Math.atan2(dz, dx) });
         }
         continue;
       }

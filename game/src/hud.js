@@ -8,10 +8,10 @@ const mapY = z => 5 + (z + 300) / 600 * 96;
 export function createHud() {
   const task = byId('task-copy'), timerEl = byId('timer'), countEl = byId('lantern-count');
   const fill = byId('tide-fill'), tideLabel = byId('tide-label'), arrow = byId('marker-arrow'), canvas = byId('minimap'), ctx = canvas.getContext('2d');
-  const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance');
+  const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance'), hookEl = byId('hook-line');
 const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
   const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
-  let lastMap = 0, toastUntil = 0, popupTimer = 0, lastPrompt = null;
+  let lastMap = 0, toastUntil = 0, popupTimer = 0, lastPrompt = null, lastHook = '';
   function showToast(text, now = performance.now() / 1000) { toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2.4; }
   function popup(text, color = '#ffe3b2') {
     popupEl.textContent = text; popupEl.style.color = color;
@@ -36,7 +36,7 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
   }
   function route(points, color, dash) {
     ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(mapX(p.x), mapY(p.z)) : ctx.moveTo(mapX(p.x), mapY(p.z)));
-    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
   }
   function drawMap(state, now) {
     ctx.clearRect(0, 0, 152, 106); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, 152, 106);
@@ -46,32 +46,33 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
     ctx.closePath(); ctx.fill();
     ctx.beginPath();
     for (let i = 0; i <= 42; i++) { const x = -260 + i * 420 / 42, z = riverZ(x) + 18; if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z)); }
-    ctx.strokeStyle = '#55f1eb'; ctx.lineWidth = 2.2; ctx.setLineDash([]); ctx.stroke();
+    ctx.strokeStyle = '#55f1eb'; ctx.lineWidth = 3; ctx.setLineDash([]); ctx.stroke();
     (state.docks || []).forEach(d => {
-      const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = '#eafcff'; ctx.fill(); ctx.strokeStyle = '#35dcd9'; ctx.lineWidth = 1.4; ctx.stroke();
     });
     route(LOW_CAUSEWAY_ROUTE, state.tide?.flooded ? '#e84f55' : state.tide?.level > 0.01 ? '#55b9d0' : '#e6bd72', [2, 3]);
     route(HIGH_TERRACE_ROUTE, '#ad6548', [3, 3]);
     if (state.tide?.flooded) {
-      const cx = mapX(-45), cy = mapY(52); ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(cx - 7, cy - 7); ctx.lineTo(cx + 7, cy + 7); ctx.moveTo(cx + 7, cy - 7); ctx.lineTo(cx - 7, cy + 7); ctx.stroke();
+      const cx = mapX(-45), cy = mapY(52); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx-9, cy-9); ctx.lineTo(cx+9, cy+9); ctx.moveTo(cx+9, cy-9); ctx.lineTo(cx-9, cy+9); ctx.stroke();
+      ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 9, cy - 9); ctx.lineTo(cx + 9, cy + 9); ctx.moveTo(cx + 9, cy - 9); ctx.lineTo(cx - 9, cy + 9); ctx.stroke();
     }
     LANDMARKS.forEach((p, i) => {
       const x = mapX(p.x), y = mapY(p.z), lit = state.litIds.includes(i), next = i === state.nextIndex, then = i === state.thenIndex;
-      const radius = next ? 5.8 : lit ? 4.3 : then ? 4.5 : 3.2;
+      const radius = next ? 7 : lit ? 5.4 : then ? 5.6 : 4.2;
       ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = lit ? '#f4c56b' : next ? '#ffbd4a' : then ? '#172729' : '#513b30';
       ctx.fill(); ctx.strokeStyle = next ? '#fff8df' : then ? '#fff0c8' : lit ? '#ffe5a8' : '#bca47b';
       ctx.lineWidth = next ? 2 : then ? 1.5 : 1; ctx.stroke();
-      if (!lit && !next && !then) { ctx.fillStyle = '#fff0c8'; ctx.font = 'bold 7px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.name[0], x, y); }
-      if (next) { const pulse = 8.5 + (Math.sin(now * 4) + 1) * 1.8; ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.strokeStyle = '#fff8df'; ctx.lineWidth = 2; ctx.stroke(); }
+      if (!lit && !next && !then) { ctx.fillStyle = '#fff0c8'; ctx.font = 'bold 9px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.name[0], x, y); }
+      if (next) { const pulse = radius + 2 + (Math.sin(now * 4) + 1) * 1.8; ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.strokeStyle = '#fff8df'; ctx.lineWidth = 2; ctx.stroke(); }
     });
-    if (state.marker) { ctx.beginPath(); ctx.arc(mapX(state.marker.x), mapY(state.marker.z), 3.4, 0, Math.PI * 2); ctx.fillStyle = '#e95e3b'; ctx.fill(); ctx.strokeStyle = '#fff0c5'; ctx.lineWidth = 1; ctx.stroke(); }
+    if (state.marker) { ctx.beginPath(); ctx.arc(mapX(state.marker.x), mapY(state.marker.z), 4.4, 0, Math.PI * 2); ctx.fillStyle = '#e95e3b'; ctx.fill(); ctx.strokeStyle = '#fff0c5'; ctx.lineWidth = 1; ctx.stroke(); }
     const x = mapX(state.player.x), y = mapY(state.player.z);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(-(state.yaw || 0)); ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(-5.5, 5); ctx.lineTo(0, 2.2); ctx.lineTo(5.5, 5); ctx.closePath();
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-(state.yaw || 0)); ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-7, 6.5); ctx.lineTo(0, 0); ctx.lineTo(7, 6.5); ctx.closePath();
     ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#30291e'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
-    ctx.fillStyle = '#423226'; ctx.font = 'bold 8px Georgia'; ctx.textAlign = 'left'; ctx.fillText('N', 5, 11);
+    ctx.fillStyle = '#423226'; ctx.font = 'bold 10px Georgia'; ctx.textAlign = 'left'; ctx.fillText('N', 5, 12);
   }
   function update(state) {
     const now = state.elapsed;
@@ -84,6 +85,8 @@ const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prom
     timerEl.textContent = `DUSK ${Math.floor(dusk / 60)}:${String(dusk % 60).padStart(2, '0')}`;
     const tide = state.tide || { level: 0, flooded: false, secondsToFlood: 18, label: 'TIDE FLOODS IN 0:18' };
     tideLabel.textContent = tide.label;
+    const phase = tide.phase, ht = phase === 'flooded' ? "Causeway flooded — take the terrace or the skiff." : phase === 'ebbing' ? "Tide ebbing — the causeway is reopening, mind the water." : phase === 'rising' ? "Tide rising — cross the causeway now, or climb." : "Tide rises soon — low causeway now, or climb before it drowns.";
+    if (ht !== lastHook) { hookEl.textContent = ht; lastHook = ht; }
     countEl.textContent = `✦  ${state.litCount} / 5`;
     fill.style.width = `${Math.max(0, Math.min(1, tide.level)) * 100}%`;
     if (state.nextIndex >= 0) {

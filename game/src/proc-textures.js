@@ -116,7 +116,7 @@ export function flagstone() {
   rCanvas.width = size; rCanvas.height = size;
   const rCtx = rCanvas.getContext('2d');
 
-  ctx.fillStyle = '#222';
+  ctx.fillStyle = '#8a7a5f';
   ctx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#000';
   hCtx.fillRect(0, 0, size, size);
@@ -149,7 +149,7 @@ export function flagstone() {
       const cx = (p0.x + p1.x + p2.x + p3.x) / 4;
       const cy = (p0.y + p1.y + p2.y + p3.y) / 4;
 
-      const baseVal = 140 + Math.floor(rng() * 50);
+      const baseVal = 150 + Math.floor(rng() * 45);
       const rCol = baseVal + 30 + Math.floor((rng() - 0.5) * 20);
       const gCol = baseVal + 20 + Math.floor((rng() - 0.5) * 20);
       const bCol = baseVal - 20 + Math.floor((rng() - 0.5) * 20);
@@ -160,10 +160,10 @@ export function flagstone() {
 
       const pathFn = (c) => {
         c.beginPath();
-        c.moveTo((p0.x + cx) / 2, (p0.y + cy) / 2);
-        c.lineTo((p1.x + cx) / 2, (p1.y + cy) / 2);
-        c.lineTo((p2.x + cx) / 2, (p2.y + cy) / 2);
-        c.lineTo((p3.x + cx) / 2, (p3.y + cy) / 2);
+        c.moveTo(p0.x + (cx - p0.x) * 0.12, p0.y + (cy - p0.y) * 0.12);
+        c.lineTo(p1.x + (cx - p1.x) * 0.12, p1.y + (cy - p1.y) * 0.12);
+        c.lineTo(p2.x + (cx - p2.x) * 0.12, p2.y + (cy - p2.y) * 0.12);
+        c.lineTo(p3.x + (cx - p3.x) * 0.12, p3.y + (cy - p3.y) * 0.12);
         c.closePath();
       };
 
@@ -460,16 +460,16 @@ export function leafCluster(tint = 'green') {
     ctx.rotate(rot);
 
     const isGold = rng() < 0.12;
-    const hOff = isGold ? 40 : (rng() - 0.5) * 30;
-    const lOff = 30 + rng() * 30;
+    const hOff = isGold ? 40 : (rng() - 0.5) * 20;
+    const lOff = 26 + rng() * 20;
 
-    ctx.fillStyle = `hsl(${baseHue + hOff}, 60%, ${lOff}%)`;
+    ctx.fillStyle = `hsl(${baseHue + hOff}, 42%, ${lOff}%)`;
     ctx.beginPath();
     ctx.ellipse(0, 0, w, h, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Leaf center vein
-    ctx.strokeStyle = `hsl(${baseHue + hOff}, 70%, ${lOff - 15}%)`;
+    ctx.strokeStyle = `hsl(${baseHue + hOff}, 50%, ${lOff - 15}%)`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(-w * 0.8, 0);

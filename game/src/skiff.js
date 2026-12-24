@@ -83,7 +83,7 @@ export function createSkiff(scene, assets = null) {
     const group = new THREE.Group();
     const landY = terrainHeight(spec.x, spec.z), deckY = spec.bank === 'south' ? 2.9 : landY + 0.38;
     group.position.set(spec.x, deckY, spec.z); scene.add(group);
-    const ring = makeMesh(group, ringGeo, ringMat, 0, 0.12, 0, 1, 1, 1); ring.rotation.x = -Math.PI / 2; ring.castShadow = false;
+    const ring = makeMesh(group, ringGeo, ringMat, 0, 0.38, 0, 1, 1, 1); ring.rotation.x = -Math.PI / 2; ring.castShadow = false;
     const deck = assets ? placeModel(assets, 'pirate/structure-platform-dock', group, { y: -3.3, height: 3.4, ry: 0 }) : null;
     if (deck) {
       dockDecks++;
@@ -100,19 +100,29 @@ export function createSkiff(scene, assets = null) {
       for (const x of [-2.25, 2.25]) makeMesh(group, new THREE.CylinderGeometry(0.17, 0.21, 0.8, 7), postMat, x, -0.46, 0);
       for (let i = -1; i <= 1; i++) makeMesh(group, new THREE.BoxGeometry(5.15, 0.08, 0.09), wood, 0, 0.01, i * 1.05);
     }
+
+    // Pier extension
+    const dir = spec.bank === 'south' ? -1 : 1;
+    const plankMats = [wood, lightWood, darkWood];
+    for (let i = 0; i < 5; i++) {
+      const plankY = -0.08 - i * 0.17, plankZ = dir * (3.2 + i * 1.65);
+      makeMesh(group, new THREE.BoxGeometry(5, 0.22, 1.7), plankMats[i % 3], 0, plankY, plankZ);
+      if (i >= 2) for (const x of [-2.2, 2.2]) makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, 3, 7), postMat, x, plankY - 1.4, plankZ);
+    }
+
     // Every landing carries a recognizable sign and lantern, visible above the bank.
     makeMesh(group, new THREE.CylinderGeometry(0.09, 0.13, 2.25, 7), postMat, 2.7, 1.12, 1.65);
     makeMesh(group, new THREE.BoxGeometry(1.15, 0.64, 0.13), signMat, 2.7, 1.78, 1.65);
     makeMesh(group, new THREE.CylinderGeometry(0.28, 0.22, 0.11, 8), postMat, 2.7, 2.34, 1.65);
     const glow = makeMesh(group, new THREE.OctahedronGeometry(0.28, 1), amber, 2.7, 2.62, 1.65); glow.userData.glow = true;
-    const dockLight = new THREE.PointLight(0xffaa4d, 1.0, 18); dockLight.position.set(2.7, 2.65, 1.65); group.add(dockLight);
+    const dockLight = new THREE.PointLight(0xffaa4d, 1.6, 24); dockLight.position.set(2.7, 2.65, 1.65); group.add(dockLight);
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture, transparent: true, depthWrite: false, opacity: 0.75 }));
-    label.position.set(0, 6.4, 0); label.scale.set(11, 2.75, 1); label.renderOrder = 6; group.add(label);
+    label.position.set(2.5, 7.2, 0); label.scale.set(11, 2.75, 1); label.renderOrder = 6; group.add(label);
     return { ...spec, index, landY, deckY, group, ring, label };
   });
 
   const buoyGeo = new THREE.CylinderGeometry(0.34, 0.48, 0.9, 9);
-  const cyan = new THREE.MeshStandardMaterial({ color: 0x39e7e0, emissive: 0x00dfe0, emissiveIntensity: 2.2, roughness: 0.35 });
+  const cyan = new THREE.MeshStandardMaterial({ color: 0x2fb8ad, emissive: 0x2fb8ad, emissiveIntensity: 1.4, roughness: 0.35 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 2.0, roughness: 0.34 });
   const buoyTopGeo = new THREE.SphereGeometry(0.26, 10, 8);
   const buoys = [];
@@ -174,8 +184,8 @@ export function createSkiff(scene, assets = null) {
     const labelPulse = 1 + Math.sin(t * 3) * 0.05;
     docks.forEach((dock, i) => {
       const near = i === nearest;
-      dock.label.scale.set(near ? 13.5 * labelPulse : 9.5, near ? 3.4 * labelPulse : 2.4, 1);
-      dock.label.material.opacity = near ? 1 : 0.75;
+      dock.label.scale.set(near ? 11.5 * labelPulse : 8.5, near ? 2.9 * labelPulse : 2.15, 1);
+      dock.label.material.opacity = near ? 1 : 0.65;
     });
     const buoyM = new THREE.Matrix4(), bq = new THREE.Quaternion(), bsv = new THREE.Vector3(), bpv = new THREE.Vector3();
     buoys.forEach(b => {

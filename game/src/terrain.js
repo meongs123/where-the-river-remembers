@@ -52,19 +52,27 @@ function addScatter(scene, geometry, mat, x, y, z, sx = 1, sy = 1, sz = 1, rotY 
   mesh.castShadow = false; return mesh;
 }
 function ribbonGeometry(points, width, lift = 0) {
-  const verts = [], uvs = [], indices = [];
+  const verts = [], uvs = [], colors = [], indices = [];
+  const cross = [-0.5, -0.36, 0.36, 0.5], alphas = [0, 1, 1, 0];
   for (let i = 0; i < points.length; i++) {
     const p = points[i], before = points[Math.max(0, i - 1)], after = points[Math.min(points.length - 1, i + 1)];
     const dx = after.x - before.x, dz = after.z - before.z, len = Math.hypot(dx, dz) || 1;
     const nx = -dz / len, nz = dx / len;
-    for (const side of [-1, 1]) {
-      const x = p.x + nx * width * 0.5 * side, z = p.z + nz * width * 0.5 * side;
-      verts.push(x, terrainHeight(x, z) + lift, z); uvs.push(i / (points.length - 1), side * 0.5 + 0.5);
+    for (let j = 0; j < 4; j++) {
+      const x = p.x + nx * width * cross[j], z = p.z + nz * width * cross[j];
+      verts.push(x, terrainHeight(x, z) + lift, z); uvs.push(i / (points.length - 1), cross[j] + 0.5);
+      colors.push(1, 1, 1, alphas[j]);
     }
-    if (i < points.length - 1) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    if (i < points.length - 1) {
+      const a = i * 4;
+      for (let j = 0; j < 3; j++) { const b = a + j; indices.push(b, b + 1, b + 4, b + 1, b + 5, b + 4); }
+    }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(indices); g.computeVertexNormals();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  g.setIndex(indices); g.computeVertexNormals();
   return g;
 }
 
@@ -104,8 +112,8 @@ export function buildTerrain(scene, assets = null) {
     const patch = smooth(0.3, 0.6, noise);
     let c = grass.clone().lerp(meadow, 0.28 + patch * 0.42).lerp(warmMeadow, Math.max(0, noise - 0.18) * 0.24).lerp(sage, Math.max(0, -noise) * 0.44).lerp(sand, bank * 0.7).lerp(rock, terrace * 0.82);
     const d = Math.min(routeDistance(x, z, LOW_CAUSEWAY_ROUTE), routeDistance(x, z, HIGH_TERRACE_ROUTE));
-    c.lerp(new THREE.Color(0x6d533e), 1 - smooth(3.0, 6.8, d));
-    c.lerp(path, (1 - smooth(0.8, 2.8, d)) * 0.72);
+    c.lerp(new THREE.Color(0x7a5f45), (1 - smooth(2.6, 7.5, d)) * 0.55);
+    c.lerp(new THREE.Color(0xc49a68), (1 - smooth(0.8, 3.2, d)) * 0.5);
     colors.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); pos.needsUpdate = true; geo.computeVertexNormals();
@@ -296,7 +304,7 @@ function lanternPost(scene, x, z, scale = 1, assets = null) {
 
 export function buildRoutes(scene, assets = null) {
   sceneModelBatches._parent = scene;
-  const stoneMats = [0xd2c29d, 0xe2d0a5, 0xbeb394].map(c => material(c));
+  const stoneColors = [0xbfae8e, 0xcbb995, 0xb2a184].map(c => material(c));
   const stoneGeo = new THREE.CylinderGeometry(1, 1, 0.2, 7);
   const lowTrailPoints = [];
   for (let i = 0; i < LOW_CAUSEWAY_ROUTE.length - 1; i++) {
@@ -304,24 +312,24 @@ export function buildRoutes(scene, assets = null) {
     for (let j = 0; j < steps; j++) { const t = j / steps; lowTrailPoints.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) }); }
   }
   lowTrailPoints.push(LOW_CAUSEWAY_ROUTE.at(-1));
-  // Gravel causeway: lightest route — pale tint, ~16-unit square tiles along the ribbon.
+  // Gravel causeway: lightest route — pale tint, ~13-unit square tiles along the ribbon.
   const fs = flagstone();
   const gravelMap = fs.map.clone(), gravelNormal = fs.normalMap.clone(), gravelRough = fs.roughnessMap.clone();
-  for (const m of [gravelMap, gravelNormal, gravelRough]) { m.repeat.set(polyLength(lowTrailPoints) / 18, 5.5 / 18); m.needsUpdate = true; }
-  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelMap, normalMap: gravelNormal, roughnessMap: gravelRough, color: 0xfff2da, roughness: 1, metalness: 0 });
+  for (const m of [gravelMap, gravelNormal, gravelRough]) { m.repeat.set(polyLength(lowTrailPoints) / 10, 5.5 / 10); m.needsUpdate = true; }
+  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelMap, normalMap: gravelNormal, roughnessMap: gravelRough, color: 0xe6d0a8, normalScale: new THREE.Vector2(1.3, 1.3), roughness: 1, metalness: 0, transparent: true, vertexColors: true, depthWrite: false });
   scene.add(new THREE.Mesh(ribbonGeometry(lowTrailPoints, 5.5, 0.14), gravelMat));
   LOW_CAUSEWAY_ROUTE.forEach((p, i) => {
     const y = terrainHeight(p.x, p.z);
-    const r = 5.6 + (i % 3) * 0.55;
+    const r = 3.9 + (i % 3) * 0.35;
     const deckY = Math.max(y, 0.55);
-    addMesh(scene, stoneGeo, stoneMats[i % stoneMats.length], p.x, deckY + 0.12, p.z, r, 0.8, r * (0.92 + (i % 2) * 0.12), (i * 0.63) % 2);
-    if (i % 2 === 0) addMesh(scene, stoneGeo, stoneMats[(i + 1) % 3], p.x + 3.6, deckY + 0.08, p.z + 1.2, 1.8, 0.45, 1.35, i * 0.4);
+    addMesh(scene, stoneGeo, stoneColors[i % stoneColors.length], p.x, deckY - 0.04, p.z, r, 0.55, r * (0.92 + (i % 2) * 0.12), (i * 0.63) % 2);
+    if (i % 2 === 0) addMesh(scene, stoneGeo, stoneColors[(i + 1) % 3], p.x + 3.6, deckY - 0.04, p.z + 1.2, 1.8, 0.45, 1.35, i * 0.4);
     if (i === 1) lanternPost(scene, p.x - 4.7, p.z + 1.5, 0.78, assets);
   });
   lanternPost(scene, -52, 50, 0.9, assets); lanternPost(scene, -38, 54, 0.9, assets);
   for (let i = 0; i < 20; i++) {
     const t = i / 19, x = THREE.MathUtils.lerp(-69, -31, t), z = riverZ(x) + 4 * Math.sin(t * Math.PI * 2);
-    addMesh(scene, new THREE.CylinderGeometry(1, 1, 0.24, 7), stoneMats[i % stoneMats.length], x, 0.55, z, 2.65, 0.7, 2.4, i * 0.47);
+    addMesh(scene, new THREE.CylinderGeometry(1, 1, 0.24, 7), stoneColors[i % stoneColors.length], x, 0.55, z, 2.65, 0.7, 2.4, i * 0.47);
   }
   const crossingGeometry = ribbonGeometry([{ x: -42, z: 72 }, { x: -45, z: 52 }, { x: -57, z: 29 }], 1.15, 0.62);
   for (let i = 0; i < crossingGeometry.attributes.position.count; i++) crossingGeometry.attributes.position.setY(i, 0.76);
@@ -334,17 +342,22 @@ export function buildRoutes(scene, assets = null) {
     for (let j = 0; j < steps; j++) { const t = j / steps; trailPoints.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) }); }
   }
   trailPoints.push(HIGH_TERRACE_ROUTE.at(-1));
-  // Stepped terrace ribbon: wider sage-green band under a narrower raised tan center (dirt-mapped).
-  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 9.5, 0.18), material(0xaed69a)));
+  // Stepped terrace ribbon: wider grass-blend band under a narrower raised tan center (dirt-mapped).
+  const terraceLen = polyLength(trailPoints);
+  const terraceDirtMap = loadMap('dirt');
+  terraceDirtMap.repeat.set(terraceLen / 18, 7.6 / 18);
+  const terraceDirtMat = new THREE.MeshStandardMaterial({ map: terraceDirtMap, color: new THREE.Color(1.1, 0.9, 0.65), roughness: 1, metalness: 0, transparent: true, vertexColors: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 7.6, 0.12), terraceDirtMat));
+
   const dirtMap = loadMap('dirt');
-  dirtMap.repeat.set(polyLength(trailPoints) / 24, 4.2 / 24);
-  const dirtMat = new THREE.MeshStandardMaterial({ map: dirtMap, color: 0xe8c491, roughness: 1, metalness: 0 });
-  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 4.2, 0.3), dirtMat));
+  dirtMap.repeat.set(terraceLen / 11, 5.2 / 11);
+  const dirtMat = new THREE.MeshStandardMaterial({ map: dirtMap, color: new THREE.Color(1.45, 1.22, 0.9), roughness: 1, transparent: true, vertexColors: true, depthWrite: false });
+  scene.add(new THREE.Mesh(ribbonGeometry(trailPoints, 5.2, 0.34), dirtMat));
   HIGH_TERRACE_ROUTE.forEach((p, i) => { if (i % 3 === 0) lanternPost(scene, p.x - 5, p.z + 1, 0.78, assets); });
 
   // Raised timber bridge spans the river at the terrace fork.
   const bridge = { x: 55, z: 52 }, deckY = 3.35;
-  const plankMats = [material(0xc1905c), material(0xab7c4a), material(0x94693d)], bridgeRail = material(0xdcbd8e);
+  const plankMats = [material(0xa97a4c), material(0x96683e), material(0x7f5834)], bridgeRail = material(0xc9a06b);
   for (let i = -8; i <= 8; i++) {
     const z = bridge.z + i * 2.8;
     addMesh(scene, new THREE.BoxGeometry(7.2, 0.28, 2.72), plankMats[(i + 24) % plankMats.length], bridge.x, deckY, z);
@@ -354,8 +367,8 @@ export function buildRoutes(scene, assets = null) {
   }
   for (const side of [-1, 1]) addMesh(scene, new THREE.BoxGeometry(0.36, 0.34, 48), bridgeRail, bridge.x + side * 3.2, deckY + 0.86, bridge.z);
   if (assets) {
-    for (const z of [34, 44, 54, 64, 74]) for (const side of [-1, 1]) placeModel(assets, 'nature/bridge_side_wood', scene, { x: bridge.x + side * 4.4, y: 0.7, z, scale: 3.4, ry: Math.PI / 2 });
-    for (const z of [36, 46, 56, 66]) for (const side of [-1, 1]) registerSceneModel('fantasy/fence', { x: bridge.x + side * 3.6, y: deckY + 0.1, z, height: 3.2, ry: Math.PI / 2 });
+    for (const z of [34, 44, 54, 64, 74]) for (const side of [-1, 1]) placeModel(assets, 'nature/bridge_side_wood', scene, { x: bridge.x + side * 3.5, y: -0.35, z, height: 3.9, tint: 0xb98a5e, ry: Math.PI / 2 });
+    for (const z of [36, 46, 56, 66]) for (const side of [-1, 1]) registerSceneModel('fantasy/fence', { x: bridge.x + side * 3.6, y: deckY + 0.14, z, height: 2.3, ry: Math.PI / 2 });
   }
   lanternPost(scene, bridge.x - 6, bridge.z - 24, 0.85, assets); lanternPost(scene, bridge.x + 6, bridge.z + 24, 0.85, assets);
   flushSceneModelBatches(assets);
@@ -376,28 +389,28 @@ function scatterNature(scene, assets) {
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
       if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
-      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x96793f });
-      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
+      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
+      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
     }
     const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
     for (let i = 0; i < 90; i++) {
       const route = routes[i % routes.length], index = Math.floor(rand() * (route.length - 1)), a = route[index], b = route[index + 1], t = rand();
       const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, side = rand() < 0.5 ? -1 : 1, offset = side * (8 + rand() * 13);
       const x = a.x + dx * t + dz / len * offset, z = a.z + dz * t - dx / len * offset, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
+      put('nature/grass_large', { x, y, z, height: 1.7 + rand() * 1.1, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
       if (i % 3 === 0) put((i / 3) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
       if (i % 9 === 0) put('nature/mushroom_red', { x, y, z, height: 1.3, ry: rand() * Math.PI * 2 });
     }
     for (let i = 0; i < 46; i++) {
       const a = rand() * Math.PI * 2, r = 7 + rand() * 32, x = Math.cos(a) * r, z = 118 + Math.sin(a) * r, y = terrainHeight(x, z) - 0.15;
-      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0xa8894e });
+      put('nature/grass_large', { x, y, z, height: 1.8 + rand(), ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
       if (i % 4 === 0) put((i / 4) % 2 === 0 ? 'nature/flower_redA' : 'nature/flower_yellowA', { x, y, z, height: 1.5, ry: rand() * Math.PI * 2 });
-      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x96793f });
+      if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
     }
     for (let i = 0; i < 90; i++) {
       const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
       if (z < -295 || z > 295) continue;
-      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0xa8894e, shadow: false });
+      put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0x9a6f42, shadow: false });
     }
     for (let i = 0; i < 18; i++) {
       const x = -435 + rand() * 870, z = -285 + rand() * 570;

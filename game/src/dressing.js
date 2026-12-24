@@ -15,7 +15,7 @@ export function createDressing(scene, terrainHeight) {
   // Materials
   const mTex = marble();
   const marbleMat = new THREE.MeshStandardMaterial({
-    map: mTex.map, normalMap: mTex.normalMap, roughnessMap: mTex.roughnessMap, roughness: 0.85
+    map: mTex.map, normalMap: mTex.normalMap, roughnessMap: mTex.roughnessMap, roughness: 0.85, color: 0xd8c8b0
   });
 
   const fTex = flagstone();
@@ -32,7 +32,7 @@ export function createDressing(scene, terrainHeight) {
   const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xc85a32, roughness: 0.8 });
 
   const crystalTealMat = new THREE.MeshStandardMaterial({
-    color: 0x2ee6c8, emissive: 0x2ee6c8, emissiveIntensity: 1.6, roughness: 0.2, transparent: true, opacity: 0.9
+    color: 0x35c8b4, emissive: 0x35c8b4, emissiveIntensity: 1.1, roughness: 0.2, transparent: true, opacity: 0.9
   });
   const crystalAmberMat = new THREE.MeshStandardMaterial({
     color: 0xffa63c, emissive: 0xffa63c, emissiveIntensity: 1.6, roughness: 0.2, transparent: true, opacity: 0.9
@@ -206,7 +206,7 @@ export function createDressing(scene, terrainHeight) {
   sCtx.fillStyle = gradient;
   sCtx.fillRect(0, 0, 64, 64);
   const spriteTex = new THREE.CanvasTexture(spriteCanvas);
-  const spriteMat = new THREE.SpriteMaterial({ map: spriteTex, blending: THREE.AdditiveBlending, opacity: 0.18, depthWrite: false });
+  const spriteMat = new THREE.SpriteMaterial({ map: spriteTex, blending: THREE.AdditiveBlending, opacity: 0.26, depthWrite: false });
 
   const lanternPosts = [];
   const lanternZCoords = [
@@ -227,7 +227,7 @@ export function createDressing(scene, terrainHeight) {
       lanternPosts.push(lamp);
 
       const sprite = new THREE.Sprite(spriteMat);
-      sprite.scale.set(2.6, 2.6, 1);
+      sprite.scale.set(3.2, 3.2, 1);
       sprite.position.set(x, ty + 6.5, groupInfo.z);
       group.add(sprite);
     });
@@ -279,7 +279,8 @@ export function createDressing(scene, terrainHeight) {
   const vineGeom = new THREE.PlaneGeometry(1.7, 2.3);
   const leafTexData = leafCluster('green');
   const vineMat = new THREE.MeshStandardMaterial({
-    map: leafTexData.map, side: THREE.DoubleSide, alphaTest: 0.55, roughness: 0.8
+    map: leafTexData.map, side: THREE.DoubleSide, alphaTest: 0.55, roughness: 0.8,
+    color: 0x9aa888
   });
   const vineCount = 95;
   const vineInstanced = new THREE.InstancedMesh(vineGeom, vineMat, vineCount);
@@ -334,7 +335,8 @@ export function createDressing(scene, terrainHeight) {
 
     const leafData = leafCluster(tl.tint);
     const canopyMat = new THREE.MeshStandardMaterial({
-      map: leafData.map, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.8
+      map: leafData.map, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.8,
+      color: 0x9aa888
     });
     const canopyPlaneGeom = new THREE.PlaneGeometry(9, 6.5);
     for (let i = 0; i < 4; i++) {

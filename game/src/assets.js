@@ -103,7 +103,7 @@ export function placeModel(assets, key, parent, opts = {}) {
   const materialMap = new Map();
   const fixedMaterials = new Set();
   clone.traverse(object => {
-    if (object.name.includes('%ignore')) {
+    if (object.name.includes('%ignore') || object.name === 'fountain-center_1') {
       object.visible = false;
       object.castShadow = false;
       object.receiveShadow = false;

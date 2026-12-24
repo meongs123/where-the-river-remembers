@@ -49,10 +49,10 @@ scene.add(sun); scene.add(sun.target);
 // Dusk sky: color stops pair as [day, dusk] and lerp over the 90-second dusk window.
 const DUSK_STOPS = [0, 0.48, 0.79, 1];
 const DUSK_COLORS = {
-  sky: [['#6fa8b8', '#2c2a55'], ['#a8c8b8', '#55497e'], ['#e8cfa6', '#a8546e'], ['#f6d9ae', '#e07f52']],
+  sky: [['#6fa8b8', '#3a3670'], ['#a8c8b8', '#6a558f'], ['#e8cfa6', '#b45f76'], ['#f6d9ae', '#e07f52']],
   fog: ['#f6d9ae', '#e07f52'],
   sun: ['#ffbd82', '#ff8a5c'],
-  hemi: [['#ffd0a1', '#5a4a8f'], ['#7a8f5a', '#33284f']],
+  hemi: [['#ffd0a1', '#6a5a9f'], ['#7a8f5a', '#4a3f5f']],
 };
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -75,16 +75,16 @@ function updateDusk(t) {
   skyTexture.needsUpdate = true;
   scene.fog.color.set(lerpColorCss(DUSK_COLORS.fog[0], DUSK_COLORS.fog[1], t));
   sun.color.set(lerpColorCss(DUSK_COLORS.sun[0], DUSK_COLORS.sun[1], t));
-  sun.intensity = 3.36 - 1.86 * t;
+  sun.intensity = 3.36 - 1.45 * t;
   hemi.color.set(lerpColorCss(DUSK_COLORS.hemi[0][0], DUSK_COLORS.hemi[0][1], t));
   hemi.groundColor.set(lerpColorCss(DUSK_COLORS.hemi[1][0], DUSK_COLORS.hemi[1][1], t));
-  hemi.intensity = 2.15 - 0.6 * t;
-  renderer.toneMappingExposure = 1.45 - 0.33 * t;
+  hemi.intensity = 2.15 - 0.35 * t;
+  renderer.toneMappingExposure = 1.45 - 0.18 * t;
   sunSprite.position.copy(sunAltDir).lerp(sunHorizonDir, t).normalize().multiplyScalar(SUN_DIST);
   const sunScale = 150 - 35 * t; sunSprite.scale.set(sunScale, sunScale, 1);
   sunSprite.material.color.copy(SUN_DISC_DAY).lerp(SUN_DISC_DUSK, t);
   for (const cl of clouds) cl.material.color.copy(CLOUD_DAY).lerp(CLOUD_DUSK, t);
-  if (courierLantern) courierLantern.intensity = 1.1 + 2.2 * t;
+  if (courierLantern) courierLantern.intensity = 1.1 + 3.4 * t;
 }
 const FIREFLY_COUNT = 70;
 const fireflyBase = new Float32Array(FIREFLY_COUNT * 3);
@@ -186,7 +186,7 @@ buildRoutes(scene, assets);
 const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
 const dressing = createDressing(scene, terrainHeight);
 let courierLantern = null; player.group.traverse(o => { if (!courierLantern && o.isPointLight) courierLantern = o; });
-if (courierLantern) courierLantern.color.set(0xffb45e), courierLantern.distance = 42, courierLantern.intensity = 1.1;
+if (courierLantern) courierLantern.color.set(0xffb45e), courierLantern.distance = 58, courierLantern.intensity = 1.1;
 const audio = createAudio();
 const hud = createHud(), tide = createTide(scene), skiff = createSkiff(scene, assets), npcs = createNpcs(scene, assets), keys = Object.create(null);
 const trade = createTrade({
@@ -352,11 +352,16 @@ function animate() {
     if (duskRemaining <= 0 && !lit.every(Boolean)) finish('lost');
   }
   const t = clock.elapsedTime, p = player.position;
-  if (graphicsMode === 'auto' && !graphicsAutoDecided) {
-    if (t >= 5) {
-      graphicsAutoDecided = true; // decide once, never flip back
-      if (graphicsAutoFrames / 4 < 45) { graphicsAutoDropped = true; const s = effectiveSettings(); applyGraphicsSettings(s.bloom, s.pixelRatio, s.shadowSize); }
-    } else if (t >= 1) graphicsAutoFrames++;
+  if (graphicsMode === 'auto' && !graphicsAutoDecided && t - graphicsAutoStart > 6) {
+    graphicsAutoAccum += Math.min(realDelta, 0.1); graphicsAutoFrames++;
+    if (graphicsAutoAccum >= 4) {
+      graphicsAutoFps[graphicsAutoWindow] = graphicsAutoFrames / graphicsAutoAccum;
+      graphicsAutoWindow++; graphicsAutoAccum = 0; graphicsAutoFrames = 0;
+      if (graphicsAutoWindow === 2) {
+        graphicsAutoDecided = true;
+        if (graphicsAutoFps[0] < 40 && graphicsAutoFps[1] < 40 && (graphicsAutoFps[0] + graphicsAutoFps[1]) / 2 < 38) { graphicsAutoDropped = true; const s = effectiveSettings(); applyGraphicsSettings(s.bloom, s.pixelRatio, s.shadowSize); }
+      }
+    }
   }
   skiff.update(t, p, player.yaw, tide.state.waterY, riding);
   if (!sunLast || sunLast.distanceToSquared(p) > 36) {
@@ -415,12 +420,12 @@ function resize() {
 }
 // Graphics quality toggle: Auto / High / Low, cycled via #graphics-btn or the G key, persisted in localStorage.
 // High: bloom on, pixelRatio min(dpr,2), 2048 shadows. Low: bloom off, pixelRatio 1, 1024 shadows.
-// Auto: starts with bloom on, pixelRatio min(dpr,1.5), 2048 shadows; if avg FPS over seconds 1-5 of
-// animate is below 45, drops to Low settings once (label stays "Graphics: Auto"), never flips back.
+// Auto: starts with bloom on, pixelRatio min(dpr,1.5), 2048 shadows; ignore first 6s, then check two 4s windows.
+// Drop if both < 40 FPS avg and combined < 38.
 const GRAPHICS_MODES = ['auto', 'high', 'low'];
 let graphicsMode = 'auto';
 try { const storedGraphics = localStorage.getItem('wtr-graphics'); if (GRAPHICS_MODES.includes(storedGraphics)) graphicsMode = storedGraphics; } catch { /* storage unavailable */ }
-let graphicsBloomOn = false, graphicsPixelRatio = 1, graphicsAutoDecided = false, graphicsAutoDropped = false, graphicsAutoFrames = 0;
+let graphicsBloomOn = false, graphicsPixelRatio = 1, graphicsAutoDecided = false, graphicsAutoDropped = false, graphicsAutoStart = 0, graphicsAutoWindow = 0, graphicsAutoAccum = 0, graphicsAutoFrames = 0, graphicsAutoFps = [0, 0];
 function setSunShadowMapSize(size) {
   if (sun.shadow.mapSize.x === size) return;
   sun.shadow.mapSize.set(size, size);
@@ -444,6 +449,7 @@ function applyGraphicsSettings(bloom, pixelRatio, shadowSize) {
 }
 function applyGraphics(mode) {
   graphicsMode = GRAPHICS_MODES.includes(mode) ? mode : 'auto';
+  if (graphicsMode === 'auto') { graphicsAutoStart = clock.elapsedTime; graphicsAutoWindow = 0; graphicsAutoAccum = 0; graphicsAutoFrames = 0; graphicsAutoDecided = false; graphicsAutoDropped = false; }
   try { localStorage.setItem('wtr-graphics', graphicsMode); } catch { /* storage unavailable */ }
   const s = effectiveSettings();
   applyGraphicsSettings(s.bloom, s.pixelRatio, s.shadowSize);
@@ -470,7 +476,7 @@ window.__game = {
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
       coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, floodSeconds: round(floodSeconds),
       dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt(),
-      graphics: { mode: graphicsMode, effective: graphicsBloomOn ? 'high' : 'low', bloom: graphicsBloomOn, pixelRatio: graphicsPixelRatio } };
+      graphics: { mode: graphicsMode, effective: graphicsBloomOn ? 'high' : 'low', bloom: graphicsBloomOn, pixelRatio: graphicsPixelRatio, autoDropped: graphicsAutoDropped } };
   },
   giveCoins(n) { coins += Math.max(0, Math.floor(Number(n) || 0)); if (tradeOpen) trade.setCoins(coins); },
   setElapsed(seconds) { elapsed = Math.max(0, Number(seconds) || 0); syncTide(); },
