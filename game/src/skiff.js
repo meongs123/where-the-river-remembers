@@ -45,16 +45,16 @@ export function createSkiff(scene, assets = null) {
 
   if (assets) {
     // Real rowboat model; if placed, the procedural hull stays built but hidden.
-    const boatModel = placeModel(assets, 'pirate/boat-row-large', skiff, { scale: 4.4, y: -1.15, ry: 0 });
+    const boatModel = placeModel(assets, 'pirate/boat-row-large', skiff, { scale: 5.0, y: -0.3, ry: 0 });
     if (boatModel) {
       boat.visible = false;
       // Stern lantern riding on the model hull: post, amber lamp, light.
       makeMesh(skiff, new THREE.CylinderGeometry(0.075, 0.11, 1.4, 7), darkWood, 0, 1.7, 5.4);
-      const sternLamp = makeMesh(skiff, new THREE.OctahedronGeometry(0.27, 1), amber, 0, 2.4, 5.4);
+      const sternLamp = makeMesh(skiff, new THREE.OctahedronGeometry(0.27, 1), amber, 0, 2.9, 5.4);
       sternLamp.userData.glow = true;
-      const sternLight = new THREE.PointLight(0xffaf50, 1.4, 16); sternLight.position.set(0, 2.4, 5.4); skiff.add(sternLight);
+      const sternLight = new THREE.PointLight(0xffaf50, 1.4, 16); sternLight.position.set(0, 2.9, 5.4); skiff.add(sternLight);
       // Cargo crate rides inside the skiff group so it moves with the boat.
-      placeModel(assets, 'pirate/crate', skiff, { x: 0, y: -0.1, z: 3.2, height: 1.6, ry: 0.3 });
+      placeModel(assets, 'pirate/crate', skiff, { x: 0, y: 0.35, z: 3.2, height: 1.6, ry: 0.3 });
     }
   }
 

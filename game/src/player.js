@@ -132,7 +132,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
     group.add(modelGroup);
     body.visible = false;
     mixer = new THREE.AnimationMixer(character.group);
-    const clipFor = { idle: findClip(character.clips, ['Idle']), walk: findClip(character.clips, ['Walking_A', 'Walking_B', 'Walking_C', 'Walk']), run: findClip(character.clips, ['Running_A', 'Running_B', 'Run']) };
+    const clipFor = { idle: findClip(character.clips, ['Idle']), walk: findClip(character.clips, ['Walking_A', 'Walking_B', 'Walking_C', 'Walk']), run: findClip(character.clips, ['Running_A', 'Running_B', 'Run']), jump: findClip(character.clips, ['Jump']) };
     for (const [name, clip] of Object.entries(clipFor)) if (clip) actions[name] = mixer.clipAction(clip);
     const start = actions.idle || actions.walk || actions.run;
     if (start) { start.play(); currentActionName = start === actions.idle ? 'idle' : start === actions.walk ? 'walk' : 'run'; }
@@ -152,7 +152,8 @@ export function createPlayer(scene, colliders = [], assets = null) {
   group.position.set(SPAWN.x, floorHeight(SPAWN.x, SPAWN.z), SPAWN.z);
   const velocity = new THREE.Vector2(), target = new THREE.Vector2();
   let walkPhase = 0, yaw = 0;
-  function setPosition(x, z) { group.position.x = clamp(x, -430, 430); group.position.z = clamp(z, -285, 285); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); }
+  let jumpH = 0, jumpV = 0, grounded = true, floorY = group.position.y;
+  function setPosition(x, z) { group.position.x = clamp(x, -430, 430); group.position.z = clamp(z, -285, 285); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); jumpH = 0; jumpV = 0; grounded = true; floorY = group.position.y; }
   function update(dt, keys, camera, env = {}) {
     const p = group.position, oldX = p.x, oldZ = p.z;
     const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
@@ -161,7 +162,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
     const wet = terrainHeight(p.x, p.z) < 0.4 && routeDistance(p.x, p.z, LOW_CAUSEWAY_ROUTE) > 7 && routeDistance(p.x, p.z, HIGH_TERRACE_ROUTE) > 8 && !(Math.abs(p.x - 55) < 4 && Math.abs(p.z - 52) < 26);
     const inFloodCurrent = Boolean(env.flooded && !env.riding && Math.abs(p.x - 55) >= 5 && p.z >= riverZ(p.x) - 2 && p.z <= riverZ(p.x) + 32);
     const riding = Boolean(env.riding);
-    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 44 : 26) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
+    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 44 : 26) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
     target.set(nxInput * speed, nzInput * speed);
     velocity.lerp(target, 1 - Math.exp(-dt * (inputLen ? 7.5 : 12)));
     let nx = clamp(p.x + velocity.x * dt, riding ? -260 : -430, riding ? 160 : 430);
@@ -175,11 +176,18 @@ export function createPlayer(scene, colliders = [], assets = null) {
     p.x = nx; p.z = nz;
     if (riding) {
       p.y = env.waterY + 0.55;
+      jumpH = 0; grounded = true; floorY = p.y;
     } else {
       const targetY = floorHeight(p.x, p.z);
       const maxStep = dt * 26;
-      if (Math.abs(targetY - p.y) > 6) p.y = targetY;
-      else p.y += clamp(targetY - p.y, -maxStep, maxStep);
+      if (Math.abs(targetY - floorY) > 6) floorY = targetY;
+      else floorY += clamp(targetY - floorY, -maxStep, maxStep);
+      if (keys.Space && grounded) { grounded = false; jumpV = 15.5; }
+      if (!grounded) {
+        jumpV -= 44 * dt; jumpH += jumpV * dt;
+        if (jumpH <= 0) { jumpH = 0; jumpV = 0; grounded = true; }
+      }
+      p.y = floorY + jumpH;
     }
     const actualSpeed = Math.hypot(velocity.x, velocity.y);
     if (inputLen > 0.02) { const desiredYaw = Math.atan2(-nxInput, -nzInput); let diff = ((desiredYaw - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += diff * (1 - Math.exp(-dt * 9)); }
@@ -188,9 +196,11 @@ export function createPlayer(scene, colliders = [], assets = null) {
     walkPhase += Math.min(distanceMoved * 0.45, dt * 14);
     if (mixer) {
       mixer.update(dt);
-      const desired = riding ? 'idle' : (actualSpeed >= 32 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
+      let desired = riding ? 'idle' : (actualSpeed >= 32 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
+      if (!grounded && actions.jump) desired = 'jump';
       setAction(desired);
-      if (currentActionName === 'walk' || currentActionName === 'run') actions[currentActionName].setEffectiveTimeScale(clamp(actualSpeed / 26, 0.7, 1.9));
+      if (currentActionName === 'jump') actions.jump.setEffectiveTimeScale(1.15);
+      else if (currentActionName === 'walk' || currentActionName === 'run') actions[currentActionName].setEffectiveTimeScale(clamp(actualSpeed / 26, 0.7, 1.9));
     } else {
       const moving = Math.min(1, actualSpeed / 18), bob = Math.sin(walkPhase * 2) * 0.08 * moving + Math.sin(walkPhase * 0.7) * 0.035;
       sway.position.y = 4.28 + bob; sway.rotation.z = Math.sin(walkPhase) * 0.04 * moving;
@@ -198,9 +208,9 @@ export function createPlayer(scene, colliders = [], assets = null) {
       leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
       shadow.material.opacity = 0.28 - Math.min(0.07, Math.abs(bob) * 0.4);
     }
-    const desired = new THREE.Vector3(p.x, p.y + 18.5, p.z + 48);
-    camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, p.y + 7, p.z - 46);
+    const desired = new THREE.Vector3(p.x, floorY + 18.5, p.z + 48);
+    camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, floorY + 7 + jumpH * 0.35, p.z - 46);
   }
   function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; shadow.material.opacity = 0.28; if (mixer) setAction('idle'); }
-  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
+  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 18.5, group.position.z + 48); camera.lookAt(group.position.x, group.position.y + 7, group.position.z - 46); } };
 }
