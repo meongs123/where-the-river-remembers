@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
-import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
+import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.min.js';
+import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.min.js';
 
 export const MANIFEST = {
   'characters/Barbarian': 'characters/Barbarian.glb',

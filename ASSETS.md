@@ -16,8 +16,8 @@ the authors out of respect.
 
 - **Author:** Kenney (Kenney.nl / Kenney Assets)
 - **Source page:** https://opengameart.org/content/fantasy-town-kit
-- **License:** CC0 1.0 Universal Public Domain Dedication
-- **Copied license file:** `game/assets/fantasy/LICENSE-Kenney.txt`
+- **License:** CC0 1.0 Universal Public Domain Dedication — license recorded here in
+  ASSETS.md (no separate license file is shipped in `game/assets/`)
 - **Texture:** `game/assets/fantasy/Textures/colormap.png` (shared atlas referenced by
   every fantasy GLB via relative `Textures/colormap.png`).
 
@@ -53,8 +53,8 @@ match for a plain-wall / window-wall / doorway-wall / roof house kit.
 
 - **Author:** Kenney (Kenney.nl / Kenney Assets)
 - **Source page:** https://opengameart.org/content/pirate-kit
-- **License:** CC0 1.0 Universal Public Domain Dedication
-- **Copied license file:** `game/assets/pirate/LICENSE-Kenney.txt`
+- **License:** CC0 1.0 Universal Public Domain Dedication — license recorded here in
+  ASSETS.md (no separate license file is shipped in `game/assets/`)
 - **Texture:** `game/assets/pirate/Textures/colormap.png` (shared atlas referenced by
   every pirate GLB via relative `Textures/colormap.png`).
 
@@ -83,8 +83,8 @@ Files copied to `game/assets/pirate/` and their intended use:
 
 - **Author:** Kenney (Kenney.nl / Kenney Assets)
 - **Source page:** https://opengameart.org/content/nature-kit
-- **License:** CC0 1.0 Universal Public Domain Dedication
-- **Copied license file:** `game/assets/nature/LICENSE-Kenney.txt`
+- **License:** CC0 1.0 Universal Public Domain Dedication — license recorded here in
+  ASSETS.md (no separate license file is shipped in `game/assets/`)
 
 Files copied to `game/assets/nature/` (GLTF format) and their intended use:
 
@@ -121,8 +121,8 @@ assembling a simple wooden bridge.
 - **Author:** Kay Lousberg (KayKit)
 - **Source page:** https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
   (also https://kaylousberg.itch.io/kaykit-adventurers)
-- **License:** CC0 1.0 Universal Public Domain Dedication
-- **Copied license file:** `game/assets/characters/LICENSE-KayKit.txt`
+- **License:** CC0 1.0 Universal Public Domain Dedication — license recorded here in
+  ASSETS.md (no separate license file is shipped in `game/assets/`)
 - **Download base (raw, pinned commit):**
   `https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/`
 
@@ -160,15 +160,15 @@ Vendored files and their use:
 
 | File | Use |
 |------|-----|
-| `game/vendor/addons/loaders/GLTFLoader.js` | Loads all GLB assets (buildings, props, characters) |
-| `game/vendor/addons/utils/BufferGeometryUtils.js` | Geometry helpers used by the GLTF loader |
-| `game/vendor/addons/utils/SkeletonUtils.js` | Skeleton cloning for instanced/animated characters |
+| `game/vendor/addons/loaders/GLTFLoader.min.js` | Loads all GLB assets (buildings, props, characters) |
+| `game/vendor/addons/utils/BufferGeometryUtils.min.js` | Geometry helpers used by the GLTF loader |
+| `game/vendor/addons/utils/SkeletonUtils.min.js` | Skeleton cloning for instanced/animated characters |
 
 **Import verification (r160):**
-- `GLTFLoader.js` imports from `'three'` (multiline `import { … } from 'three';`
+- `GLTFLoader.min.js` imports from `'three'` (multiline `import { … } from 'three';`
   closing on `} from 'three';`) and `import { toTrianglesDrawMode } from
-  '../utils/BufferGeometryUtils.js';`
-- `BufferGeometryUtils.js` and `SkeletonUtils.js` both import from `'three'`.
+  '../utils/BufferGeometryUtils.min.js';`
+- `BufferGeometryUtils.min.js` and `SkeletonUtils.min.js` both import from `'three'`.
 
 > Note: these addon modules use ES-module `import { … } from 'three'` — the game must
 > resolve the bare specifier `three` (via import map / bundler) and keep the relative
@@ -180,10 +180,10 @@ Vendored files and their use:
 
 | Pack / asset | Author | License | License file in repo |
 |--------------|--------|---------|----------------------|
-| Fantasy Town Kit 2.0 | Kenney | CC0 1.0 | `game/assets/fantasy/LICENSE-Kenney.txt` |
-| Pirate Kit 2.1 | Kenney | CC0 1.0 | `game/assets/pirate/LICENSE-Kenney.txt` |
-| Nature Kit 2.1 | Kenney | CC0 1.0 | `game/assets/nature/LICENSE-Kenney.txt` |
-| KayKit Adventurers 1.0 | Kay Lousberg | CC0 1.0 | `game/assets/characters/LICENSE-KayKit.txt` |
+| Fantasy Town Kit 2.0 | Kenney | CC0 1.0 | recorded here (CC0) |
+| Pirate Kit 2.1 | Kenney | CC0 1.0 | recorded here (CC0) |
+| Nature Kit 2.1 | Kenney | CC0 1.0 | recorded here (CC0) |
+| KayKit Adventurers 1.0 | Kay Lousberg | CC0 1.0 | recorded here (CC0) |
 | Three.js r160 addons | three.js authors | MIT | vendored under `game/vendor/addons/` |
 
 All of the above may be used in this game without attribution; credits above are

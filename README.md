@@ -1,3 +1,7 @@
+[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+
 # Where the River Remembers — Beat the Tide, Light Five Shores
 
 A quiet journey through a drowned valley at dusk: follow old routes as the river breathes with the tide, choose when to cross, and bring five distant shores back into view by tending their lanterns.
@@ -7,8 +11,11 @@ Light all five shore lanterns before the dusk timer runs out. Five of five wins;
 
 ## Controls
 - **WASD / Arrow keys** — move
+- **Space** — jump
 - **Shift** — sprint
-- **E** — interact / board or leave the skiff
+- **E / F** — interact / board or leave the skiff
+- **Talk to Mira** — open the trade panel at the Ember Market (E/F while near her)
+- **M** — mute / unmute sound
 - **Click** — place a route marker where you aim to travel
 - **R** — restart the run
 
@@ -27,3 +34,9 @@ Then open the printed `http://localhost:8080` URL in a desktop browser.
 - **Lantern delivery** — the five lanterns may be lit in any order; the two nearest unlit lanterns are shown as NEXT / THEN.
 - **Skiff** — crosses the canal lane between six dock rings; riding speed is 58 units/s, lane clamped to ±6.
 - **Villagers** — eight market and harbor NPCs wander the ember market and paper harbor.
+
+## Assets & Credits
+All third-party art is CC0 (public domain); full author, source, and per-file
+credits are in [ASSETS.md](ASSETS.md) — Kenney packs (Fantasy Town Kit 2.0,
+Pirate Kit 2.1, Nature Kit 2.1) and KayKit Character Pack: Adventurers 1.0,
+plus vendored Three.js r160 addons (MIT).
