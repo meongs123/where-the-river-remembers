@@ -17,12 +17,17 @@ export function createScreens() {
   function toggle(name){ screen=(screen===name||!name)?null:name; render(); }
   function render(){ if(!overlay)return; if(!screen){overlay.classList.remove('open');return;} overlay.classList.add('open');
     const s=lastState||{}; const counts=s.contracts||{};
-    if(screen==='map'){ sTitle.textContent=`CONTINENT MAP — ${CONTENT_COUNTS.districts} DISTRICTS · ${CONTENT_COUNTS.landmarks} LANDMARKS · ${CONTENT_COUNTS.contracts} CONTRACTS`;
-      sBody.innerHTML='<canvas id="bigmap" width="920" height="600"></canvas><div style="margin-top:8px;font-size:13px">Amber dashed line: active contract route · Gold dots: major landmarks · Cream dots: points of interest · Drag to orbit · Wheel zoom · C reset view · Press M or Esc to close</div>';
+    if(screen==='map'){ sTitle.textContent=`CONTINENT ATLAS — ${CONTENT_COUNTS.districts} DISTRICTS · ${CONTENT_COUNTS.landmarks} LANDMARKS · ${CONTENT_COUNTS.contracts} CONTRACTS`;
+      sBody.innerHTML='<canvas id="bigmap" width="920" height="500"></canvas>';
       drawBigMap(s); }
-    else if(screen==='board'){ sTitle.textContent=`CONTRACT BOARD — ${counts.contractsDone||0}/${CONTENT_COUNTS.contracts} DONE`;
-      const rows=(s.contractList||[]).map((c,i)=>`<div class="contract-row ${c.status}" data-id="${c.id}"><span>#${i+1} <b>${c.title}</b> — ${c.item}<br><small>${c.fromName} → ${c.toName}</small></span><span>${c.rewardCoins}c · +${c.rewardSeconds}s<br>${'★'.repeat(c.stars||1)} ${c.status==='done'?'✓':c.status==='active'?'●':''}</span></div>`).join('');
-      sBody.innerHTML=`<div class="cols">${rows}</div><div style="margin-top:8px;font-size:13px">Click a contract to accept it · B or Esc to close</div>`;
+    else if(screen==='board'){ sTitle.textContent=`CONTRACT BOARD — ${counts.contractsDone||0}/${CONTENT_COUNTS.contracts} DONE · ACTIVE ROUTE`;
+      const all=(s.contractList||[]).map((c,i)=>({...c,origNum:i+1}));
+      const active=all.filter(c=>c.status==='active');
+      const available=all.filter(c=>c.status!=='active'&&c.status!=='done');
+      const done=all.filter(c=>c.status==='done');
+      const displayed=[...active,...available,...done].slice(0,16);
+      const rows=displayed.map(c=>`<div class="contract-row ${c.status}" data-id="${c.id}"><span>#${c.origNum} <b>${c.title}</b> — ${c.item}<br><small>${c.fromName} → ${c.toName}</small></span><span>${c.rewardCoins}c · +${c.rewardSeconds}s<br>${'★'.repeat(c.stars||1)} ${c.status==='done'?'✓':c.status==='active'?'●':''}</span></div>`).join('');
+      sBody.innerHTML=`<div class="cols">${rows}</div><div style="margin-top:8px;font-size:13px">Showing ${displayed.length} of ${all.length||CONTENT_COUNTS.contracts} contracts · Amber row is your active route · Click a contract to accept · B or Esc to close</div>`;
       sBody.querySelectorAll('.contract-row').forEach(r=>r.addEventListener('click',()=>{ if(!r.classList.contains('done')){window.dispatchEvent(new CustomEvent('select-contract',{detail:r.dataset.id})); toggle(null);} }));
     }
     else if(screen==='ledger'){ sTitle.textContent='THE VALLEY LEDGER';
@@ -30,67 +35,198 @@ export function createScreens() {
       const card=(v,l)=>`<div class="stat-card"><b>${v}</b>${l}</div>`;
       const ach=(ok,t)=>`<div>${ok?'✓':'○'} ${t}</div>`;
       sBody.innerHTML=`<div class="stat-grid">${card(`${s.litCount||0}/5`,'Lantern shores lit')}${card(`${counts.contractsDone||0}/${CONTENT_COUNTS.contracts}`,'Contracts done')}${card(`${counts.shards||0}/${CONTENT_COUNTS.shards}`,'Memory shards')}${card(`${disc}/${CONTENT_COUNTS.landmarks}`,'Landmarks discovered')}${card(s.coins||0,'Coins')}${card(DISTRICTS.find(d=>d.id===s.district)?.name||s.district||'—','Current district')}</div>
-      <h3 style="color:#ffd98a;margin:16px 0 6px">Vehicles</h3><div>River Skiff — 6 docks on the canal<br>Sky Gondola — Bellwood ⇄ Glass Heights<br>Ember Cart — Ember Market ⇄ Paper Harbor<br>Horse — stables at Lantern Fork, Ember Market, Paper Harbor, Sunspire Steppe (E mount, Shift gallop)</div>
-      <h3 style="color:#ffd98a;margin:16px 0 6px">Achievements</h3>${ach((s.litCount||0)>=1,'First Light — light a shore')}${ach((counts.contractsDone||0)>=5,'Contract Runner — 5 contracts')}${ach((counts.shards||0)>=40,'Shard Hunter — 40 shards')}${ach(disc>=24,'Continent Walker — discover 24 landmarks')}${ach((s.litCount||0)>=5,'Five Shores — beat the tide')}`;
+      <h3 style="color:#7a4512;margin:16px 0 6px">Vehicles</h3><div>River Skiff — 6 docks on the canal<br>Sky Gondola — Bellwood ⇄ Glass Heights<br>Ember Cart — Ember Market ⇄ Paper Harbor<br>Horse — stables at Lantern Fork, Ember Market, Paper Harbor, Sunspire Steppe (E mount, Shift gallop)</div>
+      <h3 style="color:#7a4512;margin:16px 0 6px">Achievements</h3>${ach((s.litCount||0)>=1,'First Light — light a shore')}${ach((counts.contractsDone||0)>=5,'Contract Runner — 5 contracts')}${ach((counts.shards||0)>=40,'Shard Hunter — 40 shards')}${ach(disc>=24,'Continent Walker — discover 24 landmarks')}${ach((s.litCount||0)>=5,'Five Shores — beat the tide')}`;
     }
   }
-  function drawBigMap(s){ const cv=byId('bigmap'); if(!cv)return; const g=cv.getContext('2d');
-    const width=cv.width, height=cv.height, margin=24;
-    const worldWidth=WORLD_BOUNDS.maxX-WORLD_BOUNDS.minX, worldHeight=WORLD_BOUNDS.maxZ-WORLD_BOUNDS.minZ;
-    const plotHeight=height-margin*2, plotWidth=Math.min(width-margin*2, plotHeight*worldWidth/worldHeight);
-    const plotX=(width-plotWidth)/2, plotY=margin, scale=plotHeight/worldHeight;
-    const X=x=>plotX+(x-WORLD_BOUNDS.minX)*scale, Y=z=>plotY+(z-WORLD_BOUNDS.minZ)*scale;
-    const labelRects=[];
-    const addRect=(x,y,w,h)=>labelRects.push({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
-    const overlaps=(rect,pad=0)=>labelRects.some(r=>rect.left<r.right+pad&&rect.right>r.left-pad&&rect.top<r.bottom+pad&&rect.bottom>r.top-pad);
-    const textRect=(text,x,y,font)=>{g.font=font;const width=g.measureText(text).width;return {left:x-width/2,right:x+width/2,top:y-7,bottom:y+7,width,height:14};};
-    const districtText=(text,centerY,x,font)=>{g.font=font;const m=g.measureText(text),ascent=m.actualBoundingBoxAscent||10,descent=m.actualBoundingBoxDescent||4,baseline=Math.max(10+ascent,Math.min(height-10-descent,centerY+(ascent-descent)/2)),width=m.width;return {x,baseline,rect:{left:x-width/2,right:x+width/2,top:baseline-ascent,bottom:baseline+descent,width,height:ascent+descent}};};
-    g.fillStyle='#7fae66';g.fillRect(0,0,width,height);
-    DISTRICTS.forEach(d=>{const css='#'+d.color.toString(16).padStart(6,'0');g.beginPath();g.arc(X(d.x),Y(d.z),d.radius*scale,0,Math.PI*2);g.fillStyle=css+'55';g.fill();g.strokeStyle=css;g.lineWidth=1.5;g.stroke();});
-    g.fillStyle='#1b8a8f';g.beginPath();const riverSteps=48;
-    for(let i=0;i<=riverSteps;i++){const x=WORLD_BOUNDS.minX+i*worldWidth/riverSteps;const px=X(x),py=Y(riverZ(x)-22);i?g.lineTo(px,py):g.moveTo(px,py);}
-    for(let i=riverSteps;i>=0;i--){const x=WORLD_BOUNDS.minX+i*worldWidth/riverSteps;g.lineTo(X(x),Y(riverZ(x)+22));}g.closePath();g.fill();
-    ROADS.forEach(r=>{g.beginPath();r.points.forEach((p,i)=>i?g.lineTo(X(p.x),Y(p.z)):g.moveTo(X(p.x),Y(p.z)));g.strokeStyle='#f3e2b3';g.lineWidth=3;g.setLineDash([7,5]);g.stroke();g.setLineDash([]);});
-    // Major names take priority: reserve their space before fitting district and POI labels.
-    MAJOR_LANDMARKS.forEach(p=>{
-      const x=X(p.x),y=Y(p.z),labelY=y-13,font='bold 12.5px Georgia',rect=textRect(p.name,x,labelY,font);
-      g.beginPath();g.arc(x,y,7,0,Math.PI*2);g.fillStyle='#ffb84d';g.fill();g.strokeStyle='#fff3d6';g.lineWidth=2;g.stroke();
-      if(!overlaps(rect,2)){
-        g.font=font;g.textAlign='center';g.textBaseline='middle';g.lineWidth=3.5;g.strokeStyle='rgba(24,30,20,.9)';g.strokeText(p.name,x,labelY);g.fillStyle='#fff0c9';g.fillText(p.name,x,labelY);addRect(x,labelY,rect.width,rect.height);
+  function drawBigMap(s){ const cv=byId('bigmap'); if(!cv||!s||typeof s!=='object')return; const g=cv.getContext('2d');
+    const width=cv.width, height=cv.height;
+    const plotX=18, plotY=14, plotW=650, plotH=472; // map plot; side panel x684..902 y14..486 reserved
+    if(!WORLD_BOUNDS)return;
+    const worldW=WORLD_BOUNDS.maxX-WORLD_BOUNDS.minX, worldH=WORLD_BOUNDS.maxZ-WORLD_BOUNDS.minZ;
+    const scale=Math.min((plotW-52)/worldW,(plotH-52)/worldH); // WORLD_BOUNDS fit with padding>=26
+    const offX=(plotW-worldW*scale)/2, offY=(plotH-worldH*scale)/2;
+    const X=x=>plotX+offX+(x-WORLD_BOUNDS.minX)*scale, Y=z=>plotY+offY+(z-WORLD_BOUNDS.minZ)*scale;
+    // base parchment gradient
+    const grad=g.createLinearGradient(plotX,plotY,plotX,plotY+plotH);
+    grad.addColorStop(0,'#f6e9c6'); grad.addColorStop(.5,'#f0dcb2'); grad.addColorStop(1,'#e7d1a4');
+    g.fillStyle=grad; g.fillRect(plotX,plotY,plotW,plotH);
+    g.strokeStyle='#8a6f45'; g.lineWidth=2; g.strokeRect(plotX,plotY,plotW,plotH);
+    // deterministic parchment speckles (sin/cos hashes, alpha .05-.1)
+    for(let i=0;i<260;i++){
+      const sx=plotX+8+(((Math.sin(i*127.1)*43758.5453)%1+1)%1)*(plotW-16);
+      const sy=plotY+8+(((Math.cos(i*311.7)*24634.6244)%1+1)%1)*(plotH-16);
+      g.globalAlpha=.05+((i*37)%26)/26*.05; g.fillStyle='#6b543a';
+      if(i%5===0){g.strokeStyle='#6b543a'; g.lineWidth=1; g.beginPath(); g.moveTo(sx,sy); g.lineTo(sx+2+(i%4),sy+1); g.stroke();}
+      else{g.beginPath(); g.arc(sx,sy,.7+(i%3)*.5,0,Math.PI*2); g.fill();}
+    }
+    g.globalAlpha=1;
+    // district blob regions: 12 vertices, deterministic jitter .78-1.08*radius*scale, clamped plot inset 8
+    const DISP={reedmarsh:'#71813c','windmill-terraces':'#9a8f62','glass-heights':'#63b8ad','lantern-fork':'#a8b457'};
+    (DISTRICTS||[]).forEach((d,di)=>{
+      const cx=X(d.x), cy=Y(d.z), R=d.radius*scale, css=DISP[d.id]||('#'+d.color.toString(16).padStart(6,'0'));
+      g.beginPath();
+      for(let v=0;v<12;v++){
+        const a=v/12*Math.PI*2, jr=R*(.78+.30*(((Math.sin((di+1)*91.7+v*47.3)*43758.5453)%1+1)%1));
+        const vx=Math.max(plotX+8,Math.min(plotX+plotW-8,cx+Math.cos(a)*jr));
+        const vy=Math.max(plotY+8,Math.min(plotY+plotH-8,cy+Math.sin(a)*jr));
+        v?g.lineTo(vx,vy):g.moveTo(vx,vy);
       }
+      g.closePath();
+      g.fillStyle=css+'a9'; g.fill();
+      g.strokeStyle='rgba(255,246,214,.75)'; g.lineWidth=2; g.stroke();
     });
-    const districtOffsets={
-      'lantern-fork':[[-52,27],[-72,0],[0,52],[68,34],[0,-52]],
-      'ember-market':[[51,18],[72,0],[0,54],[55,-38]],
-      'paper-harbor':[[-56,-38],[-76,0],[-56,-20],[0,54]],
-      bellwood:[[-45,-20],[-66,-4],[0,-54],[-58,38]],
-      'windmill-terraces':[[51,-20],[72,-2],[0,-54],[58,38]],
-      'glass-heights':[[0,-42],[0,-62],[54,-24],[-56,-24]],
-      'crystal-quarry':[[0,22],[0,-22],[52,0],[-52,0]],
-      'frostmere-peak':[[0,22],[0,-22],[52,0],[-52,0]],
-      reedmarsh:[[0,-24],[0,-52],[60,-24],[-60,-24]],
-      'sunspire-steppe':[[0,-22],[0,-52],[60,-24],[-60,-24]],
-      'pearlwater-lagoon':[[0,-22],[0,-52],[60,-24],[-60,-24]],
+    // river: teal ribbon around riverZ ±22 + pale center line
+    const rs=44;
+    g.fillStyle='rgba(10,110,120,.5)'; g.beginPath();
+    for(let i=0;i<=rs;i++){const wx=WORLD_BOUNDS.minX+i*worldW/rs;i?g.lineTo(X(wx),Y(riverZ(wx)-22)):g.moveTo(X(wx),Y(riverZ(wx)-22));}
+    for(let i=rs;i>=0;i--){const wx=WORLD_BOUNDS.minX+i*worldW/rs;g.lineTo(X(wx),Y(riverZ(wx)+22));}
+    g.closePath(); g.fill();
+    g.strokeStyle='rgba(226,250,244,.8)'; g.lineWidth=1.5; g.beginPath();
+    for(let i=0;i<=rs;i++){const wx=WORLD_BOUNDS.minX+i*worldW/rs;i?g.lineTo(X(wx),Y(riverZ(wx))):g.moveTo(X(wx),Y(riverZ(wx)));}
+    g.stroke();
+    // roads: cream dashed
+    g.strokeStyle='#f3e2b3'; g.lineWidth=3; g.setLineDash([7,5]);
+    (ROADS||[]).forEach(r=>{g.beginPath();(r.points||[]).forEach((p,i)=>i?g.lineTo(X(p.x),Y(p.z)):g.moveTo(X(p.x),Y(p.z)));g.stroke();});
+    g.setLineDash([]);
+    // POI dots only, no text
+    (POIS||[]).forEach(p=>{g.beginPath(); g.arc(X(p.x),Y(p.z),3,0,Math.PI*2); g.fillStyle='#fff6da'; g.fill(); g.strokeStyle='#6b543a'; g.lineWidth=1; g.stroke();});
+    // major landmarks: gold dots
+    (MAJOR_LANDMARKS||[]).forEach(p=>{g.beginPath(); g.arc(X(p.x),Y(p.z),5.5,0,Math.PI*2); g.fillStyle='#ffb84d'; g.fill(); g.strokeStyle='#fff3d6'; g.lineWidth=1.5; g.stroke();});
+    // north arrow
+    g.fillStyle='#30291e'; g.font='bold 17px Georgia'; g.textAlign='left'; g.textBaseline='alphabetic';
+    g.fillText('N ↑',plotX+10,plotY+26);
+    // side panel: parchment card + border + heading (contents next batch)
+    const rr=(x,y,w,h,r)=>{g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath();};
+    rr(684,14,218,472,10);
+    g.fillStyle='#f2e2b8'; g.fill();
+    g.strokeStyle='#8a6f45'; g.lineWidth=2; g.stroke();
+    g.fillStyle='#7a4512'; g.font='bold 15px Georgia'; g.textAlign='center'; g.textBaseline='top';
+    g.fillText('VALLEY LEDGER',684+109,14+8);
+    g.strokeStyle='rgba(122,69,18,.35)'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(696,48); g.lineTo(890,48); g.stroke();
+    g.textBaseline='middle';
+    // district labels: all 11 guaranteed, explicit offsets, dark stroke 4px + cream fill; drawn last
+    const districtLabels=[
+      ['lantern-fork','LANTERN FORK',0,42,16],
+      ['ember-market','EMBER MARKET',58,30,16],
+      ['paper-harbor','PAPER HARBOR',-62,-30,16],
+      ['bellwood','BELLWOOD',-58,-34,16],
+      ['windmill-terraces','WINDMILL|TERRACES',64,-38,14.5],
+      ['glass-heights','GLASS HEIGHTS',0,-48,16],
+      ['crystal-quarry','CRYSTAL QUARRY',-10,54,16],
+      ['frostmere-peak','FROSTMERE PEAK',18,58,16],
+      ['reedmarsh','REEDMARSH',0,-46,16],
+      ['sunspire-steppe','SUNSPIRE|STEPPE',-28,-50,14.5],
+      ['pearlwater-lagoon','PEARLWATER|LAGOON',34,-50,14.5]
+    ];
+    const labelRects=[]; // approx district label rects, for later major-label collision
+    const dmap=Object.fromEntries((DISTRICTS||[]).map(d=>[d.id,d]));
+    districtLabels.forEach(([id,txt,dx,dy,fs])=>{
+      const d=dmap[id]; if(!d)return;
+      const lines=txt.split('|');
+      const cx=Math.max(plotX+70,Math.min(plotX+plotW-70,X(d.x)+dx));
+      const cy=Math.max(38,Math.min(462,Y(d.z)+dy));
+      g.font=`bold ${fs}px Georgia`; g.textAlign='center'; g.textBaseline='middle';
+      g.lineWidth=4; g.strokeStyle='rgba(24,30,20,.9)'; g.fillStyle='#fff4cf';
+      const gap=fs*1.15;
+      lines.forEach((ln,i)=>{const ly=cy+(i-(lines.length-1)/2)*gap; g.strokeText(ln,cx,ly); g.fillText(ln,cx,ly);});
+      const tw=Math.max(...lines.map(l=>g.measureText(l).width));
+      labelRects.push({left:cx-tw/2-5,right:cx+tw/2+5,top:cy-(lines.length*gap)/2-6,bottom:cy+(lines.length*gap)/2+6});
+    });
+    // major landmark labels (the 5 named beacons): 12px bold Georgia, cream fill + dark stroke, above dot; skip on district-label collision
+    const MAJ_LABELS=['Crystal Spire','Frostmere Shrine','Reedmarsh Gate','Sunspire Monolith','Pearlwater Beacon'];
+    (MAJOR_LANDMARKS||[]).forEach(p=>{
+      if(!MAJ_LABELS.includes(p.name))return;
+      const px=X(p.x), py=Y(p.z)-19;
+      g.font='bold 12px Georgia'; g.textAlign='center'; g.textBaseline='middle';
+      const tw=g.measureText(p.name).width;
+      const box={left:px-tw/2-4,right:px+tw/2+4,top:py-9,bottom:py+9};
+      if(labelRects.some(r=>box.left<r.right&&box.right>r.left&&box.top<r.bottom&&box.bottom>r.top))return;
+      g.lineWidth=3.5; g.strokeStyle='rgba(24,30,20,.85)'; g.fillStyle='#fff4cf';
+      g.strokeText(p.name,px,py); g.fillText(p.name,px,py);
+    });
+    // active contract route: amber dashed 4px player->target + filled amber target dot (drawn after district labels so it reads)
+    if(s.player&&s.activeContract&&s.activeContract.to){
+      g.strokeStyle='#ffbc63'; g.lineWidth=4; g.setLineDash([9,7]); g.lineCap='round';
+      g.beginPath(); g.moveTo(X(s.player.x),Y(s.player.z)); g.lineTo(X(s.activeContract.to.x),Y(s.activeContract.to.z)); g.stroke();
+      g.setLineDash([]); g.lineCap='butt';
+      g.beginPath(); g.arc(X(s.activeContract.to.x),Y(s.activeContract.to.z),5,0,Math.PI*2);
+      g.fillStyle='#ffb84d'; g.fill(); g.strokeStyle='#fff3d6'; g.lineWidth=2; g.stroke();
+    }
+    // NEXT (gold ring r10) / THEN (hollow cream ring r9) lantern markers, cap labels above
+    g.font='bold 12px Georgia'; g.textAlign='center'; g.textBaseline='middle';
+    if(s.nextIndex>=0&&LANDMARKS[s.nextIndex]){
+      const p=LANDMARKS[s.nextIndex], mx=X(p.x), my=Y(p.z);
+      g.beginPath(); g.arc(mx,my,10,0,Math.PI*2); g.strokeStyle='#d99a1b'; g.lineWidth=3; g.stroke();
+      g.lineWidth=3.5; g.strokeStyle='rgba(24,30,20,.85)'; g.strokeText('NEXT',mx,my-18); g.fillStyle='#d99a1b'; g.fillText('NEXT',mx,my-18);
+    }
+    if(s.thenIndex>=0&&LANDMARKS[s.thenIndex]){
+      const p=LANDMARKS[s.thenIndex], mx=X(p.x), my=Y(p.z);
+      g.beginPath(); g.arc(mx,my,9,0,Math.PI*2); g.strokeStyle='#fff6da'; g.lineWidth=3; g.stroke();
+      g.lineWidth=3.5; g.strokeStyle='rgba(24,30,20,.85)'; g.strokeText('THEN',mx,my-17); g.fillStyle='#8a6f45'; g.fillText('THEN',mx,my-17);
+    }
+    // player: white arrow polygon rotated by -yaw, dark stroke, 'YOU' below
+    if(s.player){
+      const px=X(s.player.x), py=Y(s.player.z);
+      g.save(); g.translate(px,py); g.rotate(-(s.yaw||0));
+      g.beginPath(); g.moveTo(0,-10); g.lineTo(-7,6.5); g.lineTo(0,0); g.lineTo(7,6.5); g.closePath();
+      g.fillStyle='#ffffff'; g.fill(); g.strokeStyle='#2d2418'; g.lineWidth=1.5; g.stroke();
+      g.restore();
+      g.font='bold 12px Georgia'; g.lineWidth=3.5; g.strokeStyle='rgba(24,30,20,.85)';
+      g.strokeText('YOU',px,py+16); g.fillStyle='#fff4cf'; g.fillText('YOU',px,py+16);
+    }
+    // ---- side panel contents (panel + VALLEY LEDGER heading already drawn; fits 684..902 x 14..486) ----
+    g.textAlign='left'; g.textBaseline='middle';
+    const PL=702, PR=890, PC=684+109;
+    const pCounts=s.contracts||{};
+    const disc=Array.isArray(s.discovered)?s.discovered.length:(s.discovered||0);
+    const rows=[['Lantern shores lit',`${s.litCount||0}/5`],['Contracts done',`${pCounts.contractsDone||0}/${CONTENT_COUNTS.contracts}`],['Memory shards',`${pCounts.shards||0}/${CONTENT_COUNTS.shards}`],['Landmarks found',`${disc}/${CONTENT_COUNTS.landmarks}`],['Coins',`${s.coins||0}`]];
+    rows.forEach((r,i)=>{
+      const ry=78+i*29;
+      g.font='13px Georgia'; g.fillStyle='#2d2418'; g.fillText(r[0],PL,ry);
+      g.font='bold 17px Georgia'; g.textAlign='right'; g.fillStyle='#7a4512'; g.fillText(r[1],PR,ry);
+      g.textAlign='left';
+      if(i<rows.length-1){g.strokeStyle='rgba(138,111,69,.3)'; g.lineWidth=1; g.beginPath(); g.moveTo(PL,ry+14.5); g.lineTo(PR,ry+14.5); g.stroke();}
+    });
+    g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(PL,214); g.lineTo(PR,214); g.stroke();
+    g.font='bold 15px Georgia'; g.fillStyle='#7a4512'; g.textAlign='left';
+    g.fillText(`${CONTENT_COUNTS.vehicles} VEHICLES`,PL,238);
+    g.font='12.5px Georgia'; g.fillStyle='#2d2418';
+    ['River Skiff — 6 canal docks','Sky Gondola — Bellwood to','Glass Heights','Ember Cart — Market to Harbor','Horse — 4 stables, Shift gallop'].forEach((v,i)=>g.fillText(v,i===2?PL+14:PL,258+i*18));
+    g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(PL,346); g.lineTo(PR,346); g.stroke();
+    const nameLine=(y,cap,txt,capColor)=>{
+      let fs=13, cf=Math.round(fs*.85);
+      g.font=`bold ${cf}px Georgia`; let cw=g.measureText(cap).width;
+      g.font=`bold ${fs}px Georgia`;
+      while(g.measureText(txt).width+cw+3>184&&fs>11){fs--; cf=Math.round(fs*.85); g.font=`bold ${cf}px Georgia`; cw=g.measureText(cap).width; g.font=`bold ${fs}px Georgia`;}
+      g.fillStyle=capColor; g.font=`bold ${cf}px Georgia`; g.fillText(cap,PL,y);
+      g.fillStyle='#2d2418'; g.font=`bold ${fs}px Georgia`; g.fillText(txt,PL+cw+3,y);
     };
-    DISTRICTS.forEach(d=>{
-      const label=d.name.toUpperCase(), font='bold 14px Georgia', candidates=districtOffsets[d.id]||[[0,-d.radius*scale-10]];
-      for(const [dx,dy] of candidates){
-        const x=X(d.x)+dx,{baseline,rect}=districtText(label,Y(d.z)+dy,x,font);
-        if(overlaps(rect,2)||rect.left<8||rect.right>width-8||rect.top<10||rect.bottom>height-10)continue;
-        g.font=font;g.textAlign='center';g.textBaseline='alphabetic';g.lineWidth=4;g.strokeStyle='rgba(24,30,20,.9)';g.strokeText(label,x,baseline);g.fillStyle='#fff4cf';g.fillText(label,x,baseline);addRect(x,(rect.top+rect.bottom)/2,rect.width,rect.height);break;
-      }
-    });
-    POIS.forEach(p=>{
-      const x=X(p.x),y=Y(p.z);g.beginPath();g.arc(x,y,3,0,Math.PI*2);g.fillStyle='#fff6da';g.fill();g.strokeStyle='#6b543a';g.lineWidth=1;g.stroke();
-      g.font='9px Georgia';const labelWidth=g.measureText(p.name).width,labelX=x+5+labelWidth/2,labelY=y+3;
-      const rect={left:labelX-23,right:labelX+23,top:labelY-5.5,bottom:labelY+5.5,width:46,height:11};
-      if(!overlaps(rect)){g.textAlign='left';g.textBaseline='middle';g.lineWidth=2.5;g.strokeStyle='rgba(24,30,20,.86)';g.strokeText(p.name,x+5,labelY);g.fillStyle='#fff4d5';g.fillText(p.name,x+5,labelY);addRect(labelX,labelY,rect.width,rect.height);}
-    });
-    if(s.player&&s.activeContract&&s.activeContract.to){g.beginPath();g.moveTo(X(s.player.x),Y(s.player.z));g.lineTo(X(s.activeContract.to.x),Y(s.activeContract.to.z));g.strokeStyle='#ff9d2e';g.lineWidth=3.5;g.setLineDash([10,7]);g.stroke();g.setLineDash([]);}
-    if(s.player){const x=X(s.player.x),y=Y(s.player.z);g.save();g.translate(x,y);g.rotate(-(s.yaw||0));g.beginPath();g.moveTo(0,-13);g.lineTo(-9,9);g.lineTo(0,3);g.lineTo(9,9);g.closePath();g.fillStyle='#fff';g.fill();g.strokeStyle='#30291e';g.lineWidth=2.4;g.stroke();g.restore();
-      g.fillStyle='#24301f';g.font='bold 12px Georgia';g.textAlign='center';g.fillText('YOU',x,y+26);}
-    g.fillStyle='#24301f';g.font='bold 17px Georgia';g.textAlign='left';g.fillText('N ↑',24,34);
-    g.font='bold 11px Georgia';g.textAlign='center';g.fillText(`${CONTENT_COUNTS.districts} DISTRICTS · ${CONTENT_COUNTS.landmarks} LANDMARKS · ${CONTENT_COUNTS.contracts} CONTRACTS · ${CONTENT_COUNTS.vehicles} VEHICLES · ${CONTENT_COUNTS.shards} SHARDS · Drag to orbit · Wheel zoom · C reset view`,width/2,height-8);
+    nameLine(362,'NEXT',LANDMARKS[s.nextIndex]?.name||'All shores lit','#b8722c');
+    nameLine(384,'THEN',LANDMARKS[s.thenIndex]?.name||'Beat the tide home','#8a6f45');
+    g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(PL,398); g.lineTo(PR,398); g.stroke();
+    g.font='12px Georgia'; g.fillStyle='#2d2418'; g.textAlign='left';
+    g.strokeStyle='#ffbc63'; g.lineWidth=3; g.setLineDash([6,4]);
+    g.beginPath(); g.moveTo(PL,416); g.lineTo(PL+26,416); g.stroke(); g.setLineDash([]);
+    g.fillText('route',PL+32,416);
+    g.beginPath(); g.arc(806,416,5,0,Math.PI*2); g.strokeStyle='#d99a1b'; g.lineWidth=2.5; g.stroke();
+    g.fillText('NEXT',816,416);
+    g.beginPath(); g.arc(PL+5,436,5,0,Math.PI*2); g.strokeStyle='#fff6da'; g.lineWidth=2.5; g.stroke();
+    g.strokeStyle='rgba(45,36,24,.5)'; g.lineWidth=.75; g.stroke();
+    g.fillText('THEN',PL+32,436);
+    g.beginPath(); g.moveTo(806,430.5); g.lineTo(802,438.5); g.lineTo(810,438.5); g.closePath();
+    g.fillStyle='#ffffff'; g.fill(); g.strokeStyle='#2d2418'; g.lineWidth=1; g.stroke();
+    g.fillText('you',816,436);
+    g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(PL,450); g.lineTo(PR,450); g.stroke();
+    g.textAlign='center'; g.fillStyle='#7a4512';
+    const footerLine=(txt,y)=>{let fs=11.5; g.font=`bold ${fs}px Georgia`; while(g.measureText(txt).width>196&&fs>9){fs-=.5; g.font=`bold ${fs}px Georgia`;} g.fillText(txt,PC,y);};
+    footerLine(`${CONTENT_COUNTS.districts} districts · ${CONTENT_COUNTS.landmarks} landmarks`,459);
+    footerLine(`${CONTENT_COUNTS.contracts} contracts · ${CONTENT_COUNTS.vehicles} vehicles`,475);
   }
   return { update, toggle, isOpen:()=>!!screen };
 }

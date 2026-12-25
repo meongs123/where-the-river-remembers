@@ -25,15 +25,15 @@ const host = document.getElementById('game');
 const scene = new THREE.Scene();
 const skyCanvas = document.createElement('canvas'); skyCanvas.width = 2; skyCanvas.height = 256;
 const skyCtx = skyCanvas.getContext('2d'), skyGradient = skyCtx.createLinearGradient(0, 0, 0, 256);
-skyGradient.addColorStop(0, '#6fa8b8'); skyGradient.addColorStop(0.48, '#a8c8b8'); skyGradient.addColorStop(0.79, '#e8cfa6'); skyGradient.addColorStop(1, '#f6d9ae');
+skyGradient.addColorStop(0, '#4f9db8'); skyGradient.addColorStop(0.48, '#8fc7ae'); skyGradient.addColorStop(0.79, '#f2cf8e'); skyGradient.addColorStop(1, '#ffd9a0');
 skyCtx.fillStyle = skyGradient; skyCtx.fillRect(0, 0, 2, 256);
 const skyTexture = new THREE.CanvasTexture(skyCanvas); skyTexture.colorSpace = THREE.SRGBColorSpace;
-scene.background = skyTexture; scene.fog = new THREE.FogExp2(0xf6d9ae, 0.00055);
+scene.background = skyTexture; scene.fog = new THREE.FogExp2(0xf2cf9e, 0.00055);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1800);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setPixelRatio(1); renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.58;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; host.appendChild(renderer.domElement);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -41,9 +41,9 @@ const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, windo
 const smaaPass = new SMAAPass(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
 smaaPass.enabled = false;
 composer.addPass(bloomPass); composer.addPass(smaaPass); composer.addPass(new OutputPass());
-const hemi = new THREE.HemisphereLight(0xffd0a1, 0x7a8f5a, 2.15);
+const hemi = new THREE.HemisphereLight(0xffd0a1, 0x7a8f5a, 2.45);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffbd82, 3.36);
+const sun = new THREE.DirectionalLight(0xffbd82, 3.75);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -110; sun.shadow.camera.right = 110; sun.shadow.camera.top = 110; sun.shadow.camera.bottom = -110;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00022; sun.shadow.normalBias = 0.025;
@@ -53,8 +53,8 @@ scene.add(sun); scene.add(sun.target);
 // Dusk sky: color stops pair as [day, dusk] and lerp over the 185-second dusk window.
 const DUSK_STOPS = [0, 0.48, 0.79, 1];
 const DUSK_COLORS = {
-  sky: [['#6fa8b8', '#3a3670'], ['#a8c8b8', '#6a558f'], ['#e8cfa6', '#b45f76'], ['#f6d9ae', '#e07f52']],
-  fog: ['#f6d9ae', '#e07f52'],
+  sky: [['#4f9db8', '#3a3670'], ['#8fc7ae', '#6a558f'], ['#f2cf8e', '#b45f76'], ['#ffd9a0', '#e07f52']],
+  fog: ['#f2cf9e', '#e07f52'],
   sun: ['#ffbd82', '#ff8a5c'],
   hemi: [['#ffd0a1', '#6a5a9f'], ['#7a8f5a', '#4a3f5f']],
 };
@@ -79,11 +79,11 @@ function updateDusk(t) {
   skyTexture.needsUpdate = true;
   scene.fog.color.set(lerpColorCss(DUSK_COLORS.fog[0], DUSK_COLORS.fog[1], t));
   sun.color.set(lerpColorCss(DUSK_COLORS.sun[0], DUSK_COLORS.sun[1], t));
-  sun.intensity = 3.36 - 1.45 * t;
+  sun.intensity = 3.75 - 1.6 * t;
   hemi.color.set(lerpColorCss(DUSK_COLORS.hemi[0][0], DUSK_COLORS.hemi[0][1], t));
   hemi.groundColor.set(lerpColorCss(DUSK_COLORS.hemi[1][0], DUSK_COLORS.hemi[1][1], t));
-  hemi.intensity = 2.15 - 0.35 * t;
-  renderer.toneMappingExposure = 1.45 - 0.18 * t;
+  hemi.intensity = 2.45 - 0.45 * t;
+  renderer.toneMappingExposure = 1.58 - 0.24 * t;
   sunSprite.position.copy(sunAltDir).lerp(sunHorizonDir, t).normalize().multiplyScalar(SUN_DIST);
   const sunScale = 150 - 35 * t; sunSprite.scale.set(sunScale, sunScale, 1);
   sunSprite.material.color.copy(SUN_DISC_DAY).lerp(SUN_DISC_DUSK, t);

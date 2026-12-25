@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNiIgZmlsbD0iIzE4MmMyZSIvPjxwYXRoIGQ9Ik0xNiA0IDI1IDE2IDE2IDI4IDcgMTZaIiBmaWxsPSIjZTZiZDcyIi8+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iNCIgZmlsbD0iI2ZmYmQ2OCIvPjwvc3ZnPg==">
-<title>Where the River Remembers — 11 Districts, 48 Landmarks, 48 Contracts, 4 Vehicles</title>
+<title>Where the River Remembers — Outrun the Flood Tide: 11 Districts, 48 Landmarks, 48 Contracts, 4 Vehicles</title>
 <style>
 :root{color-scheme:dark;--ink:#32251c;--brass:#d7a65c;--paper:#f2dfb4;--deep:#182c2e}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#182c2e;font-family:Georgia,"Times New Roman",serif;color:var(--paper);touch-action:none}
@@ -26,7 +26,7 @@
 #action-prompt.visible .keycap{animation:keycap-pulse .9s ease-in-out infinite alternate}
 @keyframes keycap-pulse{from{transform:scale(1)}to{transform:scale(1.12)}}
 #hook-line{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:7px 12px;background:#1d2929e8;border:1px solid #d5a85f;border-radius:3px;color:#f4dfb6;font-size:12px;line-height:1.2;letter-spacing:.025em;text-align:center;white-space:normal;width:max-content;max-width:calc(100vw - 260px);min-width:0}
-#marker-arrow{position:absolute;left:50%;top:52px;transform:translateX(-50%);width:22px;height:22px;background:rgba(24,44,46,.85);border:1px solid var(--brass);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;color:#ffd37f;opacity:.9;text-shadow:0 1px 4px #000}#target-distance{position:absolute;left:50%;top:78px;transform:translateX(-50%);font:bold 13px Georgia,serif;letter-spacing:.04em;color:#ffe2ad;background:rgba(24,44,46,.85);border:1px solid #d3a75eaa;border-radius:12px;padding:2px 8px;white-space:nowrap;text-shadow:0 1px 4px #000}.toast{position:absolute;left:50%;bottom:166px;transform:translate(-50%,8px);padding:5px 12px;max-width:94vw;background:#182c2ef2;border:1px solid #e4b66b;color:#ffe3b2;font-size:12px;line-height:1.2;text-align:center;opacity:0;transition:opacity .2s,transform .2s;z-index:6}.toast.visible{opacity:1;transform:translate(-50%,0)}
+#marker-arrow{position:absolute;left:50%;top:112px;transform:translateX(-50%);width:22px;height:22px;background:rgba(24,44,46,.85);border:1px solid var(--brass);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;color:#ffd37f;opacity:.9;text-shadow:0 1px 4px #000}#target-distance{position:absolute;left:50%;top:138px;transform:translateX(-50%);font:bold 13px Georgia,serif;letter-spacing:.04em;color:#ffe2ad;background:rgba(24,44,46,.85);border:1px solid #d3a75eaa;border-radius:12px;padding:2px 8px;white-space:nowrap;text-shadow:0 1px 4px #000}.toast{position:absolute;left:50%;bottom:166px;transform:translate(-50%,8px);padding:5px 12px;max-width:94vw;background:#182c2ef2;border:1px solid #e4b66b;color:#ffe3b2;font-size:12px;line-height:1.2;text-align:center;opacity:0;transition:opacity .2s,transform .2s;z-index:6}.toast.visible{opacity:1;transform:translate(-50%,0)}
 #popup{position:absolute;left:50%;top:26%;transform:translate(-50%,10px) scale(.9);max-width:min(250px,88vw);opacity:0;visibility:hidden;z-index:7;font:900 15px/1.2 Georgia,serif;letter-spacing:.08em;text-align:center;white-space:normal;background:rgba(24,44,46,.85);border:1px solid var(--brass);border-radius:18px;padding:8px 16px;color:#ffe3b2;-webkit-text-stroke:0.5px #211b17;text-shadow:2px 2px 0 #211b17,0 4px 12px #091313;pointer-events:none}
 #popup.pop{visibility:visible;animation:popup-rise 1.6s cubic-bezier(.2,.75,.25,1) both}
 #game-overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:#081414aa;pointer-events:none;text-shadow:0 2px 8px #091313}
@@ -38,7 +38,11 @@
 #loading-text{margin:0;color:#f4dfb6;font-size:19px;letter-spacing:.035em}
 #game-overlay.visible{display:flex;pointer-events:auto}#overlay-panel{width:min(430px,calc(100vw - 36px));padding:22px 28px;text-align:center;border:1px solid #d3a75e;background:linear-gradient(145deg,#302921f5,#182b2df5);box-shadow:0 14px 55px #071010cc,inset 0 0 0 3px #241f19aa;border-radius:4px;cursor:pointer}
 #overlay-title{margin:0 0 16px;color:#f4dfb6;font-size:34px;line-height:1.08}#overlay-copy{margin:0 0 22px;color:#e6c589;font-size:18px;line-height:1.5}#overlay-hint{margin:0;color:#f6e8ca;font-size:15px;letter-spacing:.035em}
-#content-strip{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.92);border:1.5px solid #c9a45c;border-radius:10px;color:#ffe9bb;font:700 11.5px Georgia,serif;letter-spacing:.03em;padding:6px 12px;text-align:center;white-space:nowrap;max-width:calc(100vw - 500px);line-height:1.2;pointer-events:none}
+#hook-banner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:31;width:min(540px,calc(100vw - 500px));text-align:center;pointer-events:none;padding:8px 14px 7px;background:linear-gradient(135deg,rgba(24,44,46,.92),rgba(74,44,20,.92));border:2px solid #ffc16b;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.45);opacity:0;visibility:hidden;transition:opacity .18s}
+#hook-banner.visible{opacity:1;visibility:visible}
+#hook-banner-title{display:block;font:900 clamp(19px,2.6vw,30px)/1.05 Georgia,serif;letter-spacing:.025em;color:#fff0bd;text-shadow:2px 2px 0 #211b17,0 3px 10px #000}
+#hook-banner-sub{display:block;margin-top:2px;font:700 clamp(10px,1.25vw,14px)/1.15 Georgia,serif;letter-spacing:.06em;color:#ffe0a3;text-shadow:1px 1px 0 #211b17}
+#content-strip{display:none}
 #contract-panel{position:fixed;left:16px;top:126px;width:240px;z-index:30;background:rgba(10,26,28,.92);border:1.5px solid #c9a45c;border-radius:10px;padding:9px 12px;pointer-events:none}
 #contract-header{font-size:10px;letter-spacing:.1em;color:#c9a45c;margin-bottom:4px}
 #contract-title{font-weight:bold;font-size:15px;color:#ffe9bb;margin-bottom:4px}
@@ -46,24 +50,25 @@
 #controls-bar{position:fixed;bottom:54px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.92);border:1px solid rgba(201,164,92,.7);border-radius:999px;color:#e8f0e4;font:clamp(8px,1.45vw,12px) Georgia,serif;padding:5px 12px;white-space:nowrap;max-width:94vw;pointer-events:none}
 #screen-overlay{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(6,18,20,.74)}
 #screen-overlay.open{display:flex}
-#screen-panel{background:#10282b;border:2px solid #c9a45c;border-radius:14px;width:min(960px,94vw);max-height:92vh;overflow:auto;padding:16px 20px;color:#f2ead2;font-family:Georgia,serif}
-#screen-title{font-size:24px;font-weight:bold;color:#c9a45c;margin-bottom:10px}
-.contract-row{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;border-bottom:1px solid rgba(201,164,92,.25);cursor:pointer;font-size:13.5px}
-.contract-row:hover{background:rgba(255,233,187,.08)}
-.contract-row.active{color:#ffd98a;font-weight:bold}
-.contract-row.done{opacity:.45;text-decoration:line-through}
+#screen-panel{background:linear-gradient(145deg,#f3dfae,#dcc58f);border:2px solid #b98a3e;border-radius:14px;width:min(960px,94vw);max-height:96vh;overflow:auto;padding:12px 16px;color:#2d2418;font-family:Georgia,serif}
+#screen-title{font-size:22px;font-weight:bold;color:#5a3a16;margin-bottom:6px}
+.contract-row{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid rgba(90,58,22,.28);cursor:pointer;font-size:15px}
+.contract-row:hover{background:rgba(255,255,255,.28)}
+.contract-row.active{background:rgba(255,193,107,.55);color:#3a2408;font-weight:bold}
+.contract-row.done{opacity:.5;text-decoration:line-through}
 #screen-body .cols{display:grid;grid-template-columns:1fr 1fr;gap:2px 22px}
 .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.stat-card{background:rgba(255,233,187,.07);border:1px solid rgba(201,164,92,.45);border-radius:10px;padding:12px;text-align:center}
-.stat-card b{font-size:26px;color:#ffd98a;display:block}
-#bigmap{width:100%;height:auto;border-radius:8px}
-@media(max-width:900px){#task{width:200px;min-height:106px;font-size:15px}#content-strip{top:122px;left:16px;transform:none;width:auto;max-width:calc(100vw - 210px);font-size:9.5px;letter-spacing:.01em;padding:5px 8px;white-space:nowrap}#minimap-wrap{right:12px;top:12px;padding:5px}#minimap{width:150px;height:110px}#stats{top:151px;right:12px;gap:7px;font-size:11px;padding:4px 7px}#timer{font-size:16px}#contract-panel{top:150px;width:240px}#popup{top:32%;font-size:13px}#controls-bar{padding:5px 8px}}
-@media(max-width:620px){#hud-top{top:12px;left:16px;right:12px}.plate{padding:7px 8px}#task{font-size:13px}#task-copy small{font-size:8px}#stats{gap:5px;font-size:9px}#timer{font-size:13px}#minimap-wrap{right:8px;padding:4px}#minimap{width:120px;height:84px}#contract-panel{width:220px;padding:8px 10px}#contract-title{font-size:13px}#contract-copy{font-size:11px}#hook-line{font-size:11px;padding:6px 8px}#action-prompt{font-size:17px;padding:7px 12px 7px 9px;gap:7px}#action-prompt .keycap{min-width:27px;height:27px;font-size:16px}#popup{font-size:12px}}
+.stat-card{background:rgba(255,255,255,.32);border:1px solid rgba(90,58,22,.4);border-radius:10px;padding:12px;text-align:center;color:#2d2418}
+.stat-card b{font-size:26px;color:#7a4512;display:block}
+#bigmap{display:block;width:100%;height:auto;border:1px solid rgba(90,58,22,.45);border-radius:8px;box-shadow:0 4px 18px rgba(60,40,10,.25)}
+@media(max-width:900px){#hook-banner{top:8px;width:300px;padding:6px 8px}#hook-banner-title{font-size:19px}#hook-banner-sub{font-size:10px}#task{width:200px;min-height:106px;font-size:15px}#minimap-wrap{right:12px;top:12px;padding:5px}#minimap{width:150px;height:110px}#stats{top:151px;right:12px;gap:7px;font-size:11px;padding:4px 7px}#timer{font-size:16px}#contract-panel{top:150px;width:240px}#popup{top:32%;font-size:13px}#controls-bar{padding:5px 8px}}
+@media(max-width:620px){#hook-banner{width:250px}#hook-banner-title{font-size:16px}#hud-top{top:12px;left:16px;right:12px}.plate{padding:7px 8px}#task{font-size:13px}#task-copy small{font-size:8px}#stats{gap:5px;font-size:9px}#timer{font-size:13px}#minimap-wrap{right:8px;padding:4px}#minimap{width:120px;height:84px}#contract-panel{width:220px;padding:8px 10px}#contract-title{font-size:13px}#contract-copy{font-size:11px}#hook-line{font-size:11px;padding:6px 8px}#action-prompt{font-size:17px;padding:7px 12px 7px 9px;gap:7px}#action-prompt .keycap{min-width:27px;height:27px;font-size:16px}#popup{font-size:12px}}
 </style>
 </head>
 <body>
 <div id="game" aria-label="River valley game scene"></div>
 <div id="hud" aria-hidden="true">
+  <div id="hook-banner"><b id="hook-banner-title"></b><span id="hook-banner-sub"></span></div>
   <header id="hud-top">
     <div class="plate" id="task"><div id="task-copy">Find the old crossing</div><section id="tide-wrap"><div id="tide-label"><span>Tide</span><span>ebb&nbsp; · &nbsp;flow</span></div><div id="tide-bar"><div id="tide-fill"></div></div></section></div>
     <div class="plate" id="stats"><span id="timer">DUSK&nbsp; 00:00</span><span id="lantern-count">✦&nbsp; 0 / 5</span></div>

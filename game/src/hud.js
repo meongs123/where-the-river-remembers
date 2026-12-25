@@ -22,7 +22,8 @@ export function createHud() {
   const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance'), hookEl = byId('hook-line');
   const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
   const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
-  let lastMap = 0, toastUntil = 0, toastTimer = 0, popupTimer = 0, lastPrompt = null, lastHook = '';
+  const banner = byId('hook-banner'), bannerTitle = byId('hook-banner-title'), bannerSub = byId('hook-banner-sub');
+  let lastMap = 0, toastUntil = 0, toastTimer = 0, popupTimer = 0, lastPrompt = null, lastHook = '', lastBannerKey = null;
   function clearToast() { clearTimeout(toastTimer); toastTimer = 0; toastUntil = 0; toast.classList.remove('visible'); }
   function showToast(text, now = performance.now() / 1000) {
     clearTimeout(toastTimer); toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2;
@@ -91,13 +92,13 @@ export function createHud() {
     const priority = d => d.id === state.district ? 0 : coreTowns.includes(d.id) ? 1 + coreTowns.indexOf(d.id) : 4;
     const labelOrder = [...DISTRICTS].sort((a, b) => priority(a) - priority(b));
     const labelRects = [];
-    ctx.font = '7.5px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 8.5px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     labelOrder.forEach(d => {
       const x = mapX(d.x), y = mapY(d.z), label = MINIMAP_NAMES[d.id] || d.name;
       const labelY = y + (DISTRICTS.indexOf(d) % 2 ? 5 : -5), width = ctx.measureText(label).width + 2;
       const rect = { left: x - width / 2, right: x + width / 2, top: labelY - 4.5, bottom: labelY + 4.5 };
       if (labelRects.some(r => rect.left < r.right && rect.right > r.left && rect.top < r.bottom && rect.bottom > r.top)) return;
-      labelRects.push(rect); ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(20,27,17,.9)';
+      labelRects.push(rect); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,27,17,.9)';
       ctx.strokeText(label, x, labelY); ctx.fillStyle = '#fff4d5'; ctx.fillText(label, x, labelY);
     });
     POIS.forEach(p => {
@@ -152,6 +153,23 @@ export function createHud() {
     tideLabel.textContent = tide.label;
     const phase = tide.phase, ht = phase === 'flooded' ? "Causeway flooded — take the terrace or the skiff." : phase === 'ebbing' ? "Tide ebbing — the causeway is reopening, mind the water." : phase === 'rising' ? "Tide rising — cross the causeway now, or climb." : "Tide rises soon — low causeway now, or climb before it drowns.";
     if (ht !== lastHook) { if (hookEl) hookEl.textContent = ht; lastHook = ht; }
+    // Hook banner: driven only by sim-true tide state; DOM touched only when the banner key changes.
+    const s2f = tide.secondsToFlood == null ? Infinity : Math.max(0, Math.round(tide.secondsToFlood));
+    let bannerKey = null, bannerT = '', bannerS = '';
+    if (phase === 'rising') { bannerKey = 'rising'; bannerT = 'THE TIDE IS FLOODING THE CAUSEWAY'; bannerS = 'CHOOSE YOUR ROUTE — LOW ROAD NOW, OR CLIMB'; }
+    else if (phase === 'flooded') { bannerKey = 'flooded'; bannerT = 'CAUSEWAY FLOODED'; bannerS = 'TAKE THE TERRACE — OR RIDE THE SKIFF'; }
+    else if (phase === 'low' && s2f <= 8) { bannerKey = `low-${s2f}`; bannerT = `TIDE FLOODS IN ${Math.floor(s2f / 60)}:${String(s2f % 60).padStart(2, '0')}`; bannerS = 'CROSS THE LOW ROAD NOW — OR CLIMB'; }
+    else if (phase === 'ebbing' && tide.level > 0.55) { bannerKey = 'ebbing'; bannerT = 'THE TIDE IS EBBING'; bannerS = 'THE CAUSEWAY IS REOPENING'; }
+    if (bannerKey !== lastBannerKey) {
+      lastBannerKey = bannerKey;
+      if (bannerKey) {
+        bannerTitle.textContent = bannerT; bannerSub.textContent = bannerS; banner.classList.add('visible');
+        if (hookEl) hookEl.style.display = 'none'; // bottom hook-line duplicates the banner
+      } else {
+        banner.classList.remove('visible');
+        if (hookEl) hookEl.style.display = '';
+      }
+    }
     countEl.textContent = `✦ ${state.litCount}/5 · ◆ ${state.contracts?.shards||0}/${CONTENT_COUNTS.shards} · ▤ ${state.contracts?.contractsDone||0}/${CONTENT_COUNTS.contracts}`;
     fill.style.width = `${Math.max(0, Math.min(1, tide.level)) * 100}%`;
     if (state.nextIndex >= 0) {
