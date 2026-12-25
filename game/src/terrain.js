@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { WORLD_BOUNDS, LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, ROADS, PALETTE } from './world-data.js';
 import { placeModel, placeModelBatch, mergeGeometries } from './assets.js';
 import { flagstone } from './proc-textures.js';
+import { buildBoulders } from './rocks.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -437,9 +438,38 @@ export function buildRoutes(scene, assets = null) {
 
 function scatterNature(scene, assets) {
   const rand = seeded();
+  const rockSpots = [];
+  const rockStyle = (x, z) => {
+    if (Math.abs(z - riverZ(x)) < 60) return { mat: 'wet', tint: 0x6f6a63 };
+    if (x > 480 && z < -160) return { mat: 'rock', tint: 0x5d5560 };
+    if (z < -300) return { mat: 'snow', tint: 0xdfe8ee };
+    if (x > 420 && z > 180) return { mat: 'rock', tint: 0xb09472 };
+    if (z > 300) return { mat: 'rock', tint: 0x7d8a6d };
+    return { mat: 'rock', tint: 0x988b79 };
+  };
+  const addRockSpot = (x, z, s, extra = {}) => rockSpots.push({ x, z, s, ...rockStyle(x, z), cluster: true, ...extra });
+  const cliffCandidates = [
+    [-520,-360,7],[-640,-450,8],[-700,-300,6],
+    [640,-300,7],[700,-470,8],[960,-300,7],[900,-520,8],
+    [560,300,6],[660,560,8],[920,560,7],
+    [-620,300,7],[-940,470,8],[-260,520,6],[80,660,7],
+    [150,-20,5],[152,-60,4],
+    [-160,riverZ(-160)+26,4, 'wet'],[300,riverZ(300)-28,5,'wet'],[-420,riverZ(-420)+24,4,'wet']
+  ];
+  const safeCliffs = [];
+  for (const [x, z, s, matOverride] of cliffCandidates) {
+    const majorClear = [{x:820,z:-380},{x:-820,z:-540},{x:-90,z:620},{x:780,z:430},{x:-800,z:380},{x:-118,z:-58},{x:128,z:-80},{x:2,z:-132},{x:-235,z:92},{x:225,z:72},{x:0,z:118}]
+      .every(p => Math.hypot(x - p.x, z - p.z) >= 40);
+    const roadsClear = ROADS.every(r => routeDistance(x, z, r.points) > 16);
+    const localRouteClear = routeDistance(x, z, LOW_CAUSEWAY_ROUTE) > 16 && routeDistance(x, z, HIGH_TERRACE_ROUTE) > 16;
+    if (!majorClear || !roadsClear || !localRouteClear) continue;
+    const spot = { x, z, s, ...rockStyle(x, z), cluster: true };
+    if (matOverride === 'wet') Object.assign(spot, { mat: 'wet', tint: 0x6f6a63 });
+    safeCliffs.push(spot);
+  }
+  rockSpots.push(...safeCliffs);
   if (assets) {
-    // Real-model scatter: same exclusion rules, far fewer draw calls.
-    const rockKeys = ['nature/rock_largeA', 'nature/stone_largeA', 'pirate/rocks-a', 'pirate/rocks-b', 'pirate/rocks-c', 'fantasy/rock-large'];
+    // GLB models remain for vegetation; rocks use shared faceted procedural boulder instances.
     let placed = 0;
     const put = (key, p) => { registerSceneModel(key, p, { tint: p.tint, shadow: p.shadow }); placed++; };
     const fieldExcluded = (x, z) =>
@@ -449,7 +479,7 @@ function scatterNature(scene, assets) {
       const x = -435 + rand() * 870, z = -285 + rand() * 570;
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
-      if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
+      if (i % 3 === 0) addRockSpot(x, z, (1.6 + rand() * 3.2) * 0.55, { ry: rand() * Math.PI * 2 });
       else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
       else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
     }
@@ -465,7 +495,7 @@ function scatterNature(scene, assets) {
       const x = zone.x0 + rand() * (zone.x1 - zone.x0), z = zone.z0 + rand() * (zone.z1 - zone.z0);
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
-      if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 2.6, ry: rand() * Math.PI * 2 });
+      if (i % 3 === 0) addRockSpot(x, z, (1.6 + rand() * 2.6) * 0.55, { ry: rand() * Math.PI * 2 });
       else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
       else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
     }
@@ -496,19 +526,19 @@ function scatterNature(scene, assets) {
       put(i % 2 === 0 ? 'nature/stump_round' : 'nature/log', { x, y, z, height: i % 2 === 0 ? 2.2 : 1.8, ry: rand() * Math.PI * 2 });
     }
     console.info('[terrain] model scatter placements:', placed, '/ 484 attempts, instanced in', sceneModelBatches.size, 'draw calls');
+    buildBoulders(scene, rockSpots, terrainHeight);
     flushSceneModelBatches(assets);
     addGrassTufts(scene, rand);
     return;
   }
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x1c4d1e), material(0x245c22), material(0x173f1a)];
+  const reedMat = material(PALETTE.reed), grassMats = [material(0x1c4d1e), material(0x245c22), material(0x173f1a)];
   for (let i = 0; i < 170; i++) {
     const x = -700 + rand() * 1400, z = -420 + rand() * 840; // stage 8: wider field, stays off the mountain rims
     if (Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112)) continue;
     if (routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26) continue;
     const y = terrainHeight(x, z), s = 0.45 + rand() * 2.1;
     if (i % 3 === 0) {
-      const rock = addMesh(scene, rockGeo, material([0x827b68, 0x9c8868, 0x6e7769][i % 3]), x, y + s * 0.38, z, s, s * (0.6 + rand() * 0.5), s * (0.7 + rand() * 0.6), rand() * 3);
-      rock.rotation.set(rand() * 0.4, rand() * 3, rand() * 0.3);
+      addRockSpot(x, z, s, { cluster: true, ry: rand() * Math.PI * 2 });
     } else {
       const mat = grassMats[i % grassMats.length];
       for (let k = 0; k < 6; k++) {
@@ -544,6 +574,7 @@ function scatterNature(scene, assets) {
       addScatter(scene, new THREE.ConeGeometry(0.2 + rand() * 0.14, h, 5), reedMat, rx, terrainHeight(rx, rz) + h / 2, rz, 1, 1, 1, rand() * 0.3);
     }
   }
+  buildBoulders(scene, rockSpots, terrainHeight);
   addGrassTufts(scene, rand);
 }
 
@@ -615,6 +646,7 @@ function addGrassTufts(scene, rand) {
       dummy.updateMatrix(); mesh.setMatrixAt(j, dummy.matrix);
     });
     mesh.castShadow = false; mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; // instances span the map; distance cull handles the rest
     scene.add(mesh); placed += list.length;
   });
   console.info('[terrain] instanced grass tufts:', placed, 'blades in 3 draw calls');

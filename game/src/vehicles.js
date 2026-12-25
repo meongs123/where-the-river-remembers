@@ -67,6 +67,7 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   scene.add(cableLine);
 
   const gondolaCabin = new THREE.Group();
+  gondolaCabin.name = 'moving-vehicle'; // distance-cull collector in main.js skips ancestors named 'moving-vehicle'
   scene.add(gondolaCabin);
   const cabinBody = new THREE.Group();
   gondolaCabin.add(cabinBody);
@@ -112,6 +113,7 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   });
 
   const cartGroup = new THREE.Group();
+  cartGroup.name = 'moving-vehicle'; // distance-cull collector in main.js skips ancestors named 'moving-vehicle'
   scene.add(cartGroup);
   const cartBody = new THREE.Group();
   cartGroup.add(cartBody);

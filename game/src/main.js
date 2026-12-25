@@ -194,7 +194,64 @@ const vehicles = createVehicles(scene, terrainHeight, (kind, data) => {
   if (kind === 'arrive') hud.popup(`Arrived${data ? ': ' + data : ''}`, '#ffd98a');
 });
 let vehicleRiding = false, mountedHorse = -1;
-const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
+const landmarks = buildLandmarks(scene, assets);
+// Stage 10 distance culling: collect targets right here — player/horses/dressing/skiff/npcs do
+// not exist yet, so nothing animated/dynamic from those is gathered. The only movers built so
+// far are the vehicles' gondolaCabin/cartGroup, skipped below via their 'moving-vehicle' names.
+const cullables = collectDistanceCullables(scene);
+let cullLastX = SPAWN.x, cullLastZ = SPAWN.z, cullLastT = -1;
+runDistanceCull(cullLastX, cullLastZ); // first pass at collect time, using the spawn reference
+const player = createPlayer(scene, colliders, assets);
+
+// Small static props in distant districts read as fog silhouettes anyway (FogExp2 0.00055,
+// camera far 1800); hiding them beyond their cull distance removes the 700+ draw-call tail
+// without changing what the player can see. Large things (maxDim > 40: terrain, water, sky,
+// big landmark masses) stay fully visible. Toggle only objects that were visible at collect
+// time, so runtime-visible state set elsewhere (markers, etc.) is untouched.
+function collectDistanceCullables(scene) {
+  scene.updateMatrixWorld(true); // Box3.setFromObject needs current world matrices
+  const out = [];
+  const box = new THREE.Box3(), size = new THREE.Vector3(), center = new THREE.Vector3();
+  scene.traverse(o => {
+    let a = o.parent;
+    while (a) { if (a.name === 'moving-vehicle') return; a = a.parent; } // vehicles move between stops
+    if (!o.visible) return; // only toggle objects that were visible at collect time
+    if (o.isSprite) {
+      if (o.scale.x > 60) return; // sun/clouds: scene-level sky, never culled
+      const w = o.matrixWorld;
+      out.push({ obj: o, x: w.elements[12], z: w.elements[14], dist2: (o.scale.x > 12 ? 650 : 260) ** 2 });
+      return;
+    }
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return; // world-wide instanced batches & skinned rigs aren't collected
+    box.setFromObject(o);
+    box.getSize(size);
+    box.getCenter(center);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim > 40) return;
+    let dist;
+    if (o.userData.beacon || o.userData.glow) dist = 1400;
+    else if (maxDim <= 3) { dist = 260; o.castShadow = false; } // tiny-prop shadows are invisible; skip shadow-pass work
+    else if (maxDim <= 7) dist = 420;
+    else if (maxDim <= 16) dist = 700;
+    else dist = 1100;
+    out.push({ obj: o, x: center.x, z: center.z, dist2: dist * dist });
+  });
+  return out;
+}
+function runDistanceCull(cx, cz) {
+  for (let i = 0; i < cullables.length; i++) {
+    const c = cullables[i];
+    const dx = cx - c.x, dz = cz - c.z;
+    c.obj.visible = dx * dx + dz * dz <= c.dist2;
+  }
+}
+function updateDistanceCull() {
+  const p = player.position, tNow = clock.elapsedTime;
+  const dx = p.x - cullLastX, dz = p.z - cullLastZ;
+  if (tNow - cullLastT < 0.4 && dx * dx + dz * dz <= 24 * 24) return; // recheck at most every 0.4s; force when the player moved >24u
+  cullLastX = p.x; cullLastZ = p.z; cullLastT = tNow;
+  runDistanceCull(p.x, p.z);
+}
 const horses = createHorses(scene, terrainHeight);
 const dressing = createDressing(scene, terrainHeight);
 let courierLantern = null; player.group.traverse(o => { if (!courierLantern && o.isPointLight) courierLantern = o; });
@@ -500,6 +557,7 @@ function animate() {
     sun.position.set(sx + sunDir.x * 220, sy + sunDir.y * 220, sz + sunDir.z * 220);
     sunLast = p.clone();
   }
+  updateDistanceCull();
   const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 185));
   updateDusk(duskNow);
   fireflies.position.set(p.x, p.y, p.z);

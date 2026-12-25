@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { DISTRICTS, MAJOR_LANDMARKS, POIS, ROADS, districtAt } from './world-data.js';
 import { placeModel, placeModelBatch } from './assets.js';
+import { buildBoulders } from './rocks.js';
 
 function mulberry32(a) {
   return function() {
@@ -191,6 +192,8 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
   // POI prop clusters & Density & District Gates
   const rng = mulberry32(1234);
   const batches = {};
+  const poiRockSpots = [];
+  const pushRock = (x, z, s, mat = 'rock', tint = 0x988b79, cluster = false) => poiRockSpots.push({ x, z, s, mat, tint, cluster });
   const push = (key, x, z, height, ry, tint) => {
     if (!key) return;
     const fullKey = key + '|' + (tint || '');
@@ -207,14 +210,14 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
         push('fantasy/lantern', p.x, p.z, 5, 0);
         for (let i = 0; i < 3; i++) {
           const a = (i / 3) * Math.PI * 2;
-          push('nature/stone_largeA', p.x + Math.cos(a) * 4, p.z + Math.sin(a) * 4, 2.2, a);
+          pushRock(p.x + Math.cos(a) * 4, p.z + Math.sin(a) * 4, 1.3);
         }
         push('fantasy/banner-green', p.x + 2, p.z + 2, 8, 0, 0x44aa66);
         break;
       case 'well':
         for (let i = 0; i < 4; i++) {
           const a = (i / 4) * Math.PI * 2;
-          push('nature/stone_largeA', p.x + Math.cos(a) * 3, p.z + Math.sin(a) * 3, 2, a);
+          pushRock(p.x + Math.cos(a) * 3, p.z + Math.sin(a) * 3, 1.3);
         }
         box(group, darkWood, 0.6, 5, 0.6, p.x - 1.2, H(p.x - 1.2, p.z), p.z);
         box(group, darkWood, 0.6, 5, 0.6, p.x + 1.2, H(p.x + 1.2, p.z), p.z);
@@ -233,9 +236,9 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
         push('fantasy/lantern', p.x - 1, p.z + 2, 4, 0);
         break;
       case 'ruin':
-        push('pirate/rocks-a', p.x, p.z, 6, 0);
+        pushRock(p.x, p.z, 3.6, 'rock', 0x887f72, true);
         push('fantasy/wall', p.x + 3, p.z, 8, 1.5);
-        push('nature/stone_largeA', p.x - 3, p.z, 3, 0);
+        pushRock(p.x - 3, p.z, 1.9, 'rock', 0x988b79);
         break;
       case 'dock':
         push('fantasy/planks', p.x, p.z, 1.2, 0);
@@ -261,8 +264,8 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
         push('fantasy/lantern', p.x, p.z, 4, 0);
         break;
       case 'falls':
-        push('pirate/rocks-b', p.x - 4, p.z, 7, 0);
-        push('pirate/rocks-b', p.x + 4, p.z, 7, 0);
+        pushRock(p.x - 4, p.z, 4.2, 'wet', 0x6f7777, true);
+        pushRock(p.x + 4, p.z, 4.2, 'wet', 0x6f7777, true);
         {
           const discGeo = new THREE.CircleGeometry(7, 16);
           discGeo.rotateX(-Math.PI / 2);
@@ -287,6 +290,8 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
     }
     addLabel(group, p.name, p.x, H(p.x, p.z) + 16, p.z, 13, 0xd7a65c);
   });
+
+  buildBoulders(group, poiRockSpots, H);
 
   if (assets) {
     Object.values(batches).forEach(b => {
@@ -418,31 +423,20 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
     }
   }
 
-  // Quarry rocks & crystal shards
+  // Quarry boulders & crystal shards
   {
-    const qrBatches = {};
-    const pushQR = (key, x, z, height, ry, tint) => {
-      const fullKey = key + '|' + (tint || '');
-      if (!qrBatches[fullKey]) qrBatches[fullKey] = { key, tint: tint || null, placements: [] };
-      qrBatches[fullKey].placements.push({ x, y: H(x, z), z, height, ry: ry || 0 });
-    };
+    const quarrySpots = [];
     let count = 0;
-    const rockKeys = ['pirate/rocks-c', 'nature/rock_largeA'];
     while (count < 90) {
       const ang = rng() * Math.PI * 2;
       const r = 40 + rng() * 160;
       const quarry = byId(DISTRICTS, 'crystal-quarry');
       const x = quarry.x + Math.cos(ang) * r;
       const z = quarry.z + Math.sin(ang) * r;
-      const rKey = rockKeys[Math.floor(rng() * rockKeys.length)];
-      pushQR(rKey, x, z, 5 + rng() * 6, rng() * Math.PI * 2);
+      quarrySpots.push({ x, z, s: 2.6 + rng() * 3.2, ry: rng() * Math.PI * 2, tint: 0x5d5560, mat: 'rock', cluster: true });
       count++;
     }
-    if (assets) {
-      Object.values(qrBatches).forEach(b => {
-        if (b.placements.length > 0) placeModelBatch(assets, b.key, group, b.placements, b.tint ? { tint: b.tint } : undefined);
-      });
-    }
+    buildBoulders(group, quarrySpots, H);
 
     const shardGeo = new THREE.OctahedronGeometry(1, 0);
     const shardMesh = new THREE.InstancedMesh(shardGeo, crystalMat, 70);

@@ -3,6 +3,7 @@ import { LANDMARKS, DISTRICTS, ROADS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } f
 import { terrainHeight } from './terrain.js';
 import { placeModel, placeModelBatch } from './assets.js';
 import { flagstone } from './proc-textures.js';
+import { addBoulder } from './rocks.js';
 
 export const colliders = [];
 // Group-level InstancedMesh batches (parent = the landmark group or the scene), so a run of
@@ -34,10 +35,68 @@ const stone = mat('stone', 0x9c9588), pale = mat('pale', 0xd2c7ae), shadowStone 
 const wood = mat('wood', 0x684832), lightWood = mat('lightWood', 0xb08a5c), roof = mat('roof', 0x9b503c);
 const cream = mat('cream', 0xd8c49a), brass = mat('brass', 0xb98446, 0.38, { metalness: 0.62 });
 const windowMat = mat('windows', 0xffbd62, 0.3, { emissive: 0xff8a30, emissiveIntensity: 1.65 });
+const chimneySmokeMaterial = new THREE.MeshStandardMaterial({ color: 0xf4f1eb, transparent: true, opacity: 0.32, depthWrite: false, roughness: 1 });
 const glowMats = [];
 const unitBox = new THREE.BoxGeometry(1, 1, 1), unitSphere = new THREE.SphereGeometry(1, 12, 9);
 const geoCache = new Map();
 function cachedGeometry(key, create) { if (!geoCache.has(key)) geoCache.set(key, create()); return geoCache.get(key); }
+function createGableRoofGeometry() {
+  const positions = [], uvs = [], colors = [];
+  const slope = [1, 1, 1], gable = [0.92, 0.85, 0.72];
+  const tri = (a, b, c, ua, ub, uc, color) => {
+    for (const [p, uv] of [[a, ua], [b, ub], [c, uc]]) { positions.push(...p); uvs.push(...uv); colors.push(...color); }
+  };
+  const quad = (a, b, c, d, ua, ub, uc, ud, color) => {
+    tri(a, b, c, ua, ub, uc, color); tri(a, c, d, ua, uc, ud, color);
+  };
+  const e = 0.5;
+  // Two broad shingle slopes, ridge along Z.
+  quad([e,0,-e], [0,1,-e], [0,1,e], [e,0,e], [0,0], [3,0], [3,3], [0,3], slope);
+  quad([0,1,-e], [-e,0,-e], [-e,0,e], [0,1,e], [0,0], [3,0], [3,3], [0,3], slope);
+  // Plain warm gable ends use a tiny patch of the texture, not the shingle field.
+  tri([-e,0,e], [e,0,e], [0,1,e], [0.02,0.98], [0.04,0.98], [0.03,0.96], gable);
+  tri([e,0,-e], [-e,0,-e], [0,1,-e], [0.02,0.98], [0.04,0.98], [0.03,0.96], gable);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals(); geometry.name = 'gable-roof-prism';
+  return geometry;
+}
+const gableRoofGeometry = cachedGeometry('gable-roof-prism', createGableRoofGeometry);
+function createShingleTexture() {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#cfc4b8'; ctx.fillRect(0, 0, 256, 256);
+  const rowH = 32, shingleW = 64;
+  for (let row = 0; row < 8; row++) {
+    const offset = row % 2 ? -shingleW / 2 : 0;
+    for (let col = -1; col < 5; col++) {
+      const hash = (row * 37 + col * 71 + 193) & 255;
+      const value = 196 + (hash % 25);
+      ctx.fillStyle = `rgb(${value + 7},${value + 1},${value - 5})`;
+      ctx.fillRect(offset + col * shingleW + 1, row * rowH + 1, shingleW - 2, rowH - 3);
+      ctx.fillStyle = 'rgba(75,62,54,0.12)';
+      ctx.fillRect(offset + col * shingleW + shingleW - 1, row * rowH + 3, 1, rowH - 5);
+    }
+    ctx.fillStyle = 'rgba(55,43,36,0.3)'; ctx.fillRect(0, (row + 1) * rowH - 2, 256, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fillRect(0, row * rowH + 1, 256, 1);
+  }
+  // Reserve the upper-left texture corner as a quiet patch for the plain gable UVs.
+  ctx.fillStyle = '#cfc4b8'; ctx.fillRect(0, 0, 16, 16);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+  return texture;
+}
+const shingleTexture = createShingleTexture();
+const roofMaterials = new Map();
+function roofMaterial(color = 0xb85c3e) {
+  if (!roofMaterials.has(color)) roofMaterials.set(color, new THREE.MeshStandardMaterial({
+    map: shingleTexture, vertexColors: true, roughness: 0.9, color
+  }));
+  return roofMaterials.get(color);
+}
 function mesh(parent, geo, material, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) {
   const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.y = ry;
   o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
@@ -68,8 +127,8 @@ function buildTowerModel(g, assets) {
   const main = placeModel(assets, 'pirate/tower-complete-large', g, { height: 50, ry: 0.4 });
   if (!main) return false;
   placeModel(assets, 'pirate/tower-complete-small', g, { x: -18, z: 11, height: 25, ry: -0.3 });
-  placeModel(assets, 'pirate/rocks-a', g, { x: 15, z: 13, height: 6, ry: 1.1 });
-  placeModel(assets, 'nature/rock_largeA', g, { x: -13, z: -10, height: 5, ry: 2.2 });
+  addBoulder(g, 15, 0, 13, 3.4, 1.1);
+  addBoulder(g, -13, 0, -10, 2.8, 2.2);
   registerModel('fantasy/lantern', g, { x: 12, z: 9, height: 6.4 });
   registerModel('fantasy/lantern', g, { x: -13, z: 8, height: 6.4 });
   // Bell hung on a timber frame beside the tower: two posts, crossbar, bell with rim and clapper.
@@ -101,14 +160,18 @@ function buildTower(g, updates, assets) {
   for (let i = 0; i < 6; i++) box(g, pale, 14 + i * 2.2, 0.35 + i * 0.28, 0, 3, 0.7, 7, -0.14);
   lantern(g, -13, 0, 8, 1.1); lantern(g, 12, 0, 9, 1.1);
 }
-function buildHouseModel(parent, assets, { x = 0, z = 0, h = 11, ry = 0, tint, roof = true } = {}) {
+function buildHouseModel(parent, assets, { x = 0, z = 0, h = 11, ry = 0, tint, roof = true, roofColor = 0xb85c3e } = {}) {
   const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = ry; parent.add(group);
   const front = placeModel(assets, 'fantasy/wall-door', group, { z: h * 0.5, height: h, ry: Math.PI / 2, tint });
   if (!front) return null;
   placeModel(assets, 'fantasy/wall', group, { z: -h * 0.5, height: h, ry: Math.PI / 2, tint });
   placeModel(assets, 'fantasy/wall-window-small', group, { x: h * 0.5, height: h, ry: 0, tint });
   placeModel(assets, 'fantasy/wall-window-small', group, { x: -h * 0.5, height: h, ry: 0, tint });
-  if (roof) placeModel(assets, 'fantasy/roof', group, { y: h * 0.98, height: h * 0.62, ry: Math.PI / 2 });
+  if (roof) {
+    const roofH = h * 0.38, roofBase = h - 0.25;
+    mesh(group, gableRoofGeometry, roofMaterial(roofColor), 0, roofBase, 0, h * 1.18, roofH, h * 1.18);
+    box(group, wood, 0, roofBase + roofH + 0.12, 0, 0.55, 0.5, h * 1.22);
+  }
   return group;
 }
 // Kenney windmill GLB ships one static blade card: hub at g-local (0, 33.0, -0.46), facing -z,
@@ -191,7 +254,7 @@ function buildObservatoryModel(g, assets) {
   placeModel(assets, 'fantasy/banner-red', g, { x: -15, z: 9, height: 11, ry: 0.5 });
   registerModel('fantasy/lantern', g, { x: 13, z: 10, height: 6.4 });
   registerModel('fantasy/lantern', g, { x: -13, z: -8, height: 6.4 });
-  placeModel(assets, 'nature/stone_largeA', g, { x: 16, z: -9, height: 4.5, ry: 1.4 });
+  addBoulder(g, 16, 0, -9, 2.6, 1.4);
   for (let x = -16; x <= 16; x += 8) registerModel('fantasy/fence', g, { x, y: -0.45, z: 19, height: 3.1, ry: -x * 0.02 });
   return true;
 }
@@ -418,35 +481,42 @@ export const HOUSE_PLACEMENTS = [
   { district: 'Frostmere', x: -820, z: -540, count: 3, radius: 74, phase: 0.25, style: 'snow' },
   { district: 'Sunspire Steppe', x: 780, z: 430, count: 3, radius: 76, phase: 0.4, style: 'steppe' },
   { district: 'Pearlwater Lagoon', x: -800, z: 380, count: 3, radius: 73, phase: -1, style: 'fisher', dry: true },
-  { district: 'Crystal Quarry', x: 820, z: -380, count: 2, radius: 74, phase: 0.2, style: 'stone' },
+  { district: 'Crystal Quarry', x: 820, z: -380, count: 2, radius: 74, phase: 0.2, style: 'quarry' },
 ];
 const HOUSE_TINTS = [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc];
 const HOUSE_STYLES = {
-  meadow: {}, market: { tint: [0xffe0bc, 0xf2d6b5, 0xe8caa8], roofTint: [0xb97650, 0xa96243, 0xc08753] },
-  harbor: { tint: [0xf0d4bb, 0xe7c9aa, 0xd8c2ad], roofTint: [0xb6694e, 0x95604d, 0xc17a55] },
-  forest: { tint: [0xd7e2c8, 0xc8d6b8, 0xe0d5b7] }, terrace: { tint: [0xe6d8bc, 0xd5c8ad, 0xc6c9bd] },
-  stone: { tint: [0xc9d2d4, 0xbfc8ca, 0xd5d0c2] },
-  stilt: { tint: [0xd8c797, 0xcac08e, 0xe0d0a4], roofTint: [0xd1b56e, 0xb99a5c], lift: 4.8, stilts: true },
-  snow: { tint: [0xe7eef2, 0xdde7ec, 0xf1eee5], roofTint: [0xdcecff, 0xcddce8, 0xe9edf0], chimney: true },
-  steppe: { tint: [0xd6ae77, 0xc99a63, 0xe0bd88], flatRoof: true },
-  fisher: { tint: [0xc4dfd6, 0xb3d3cc, 0xd5e5d8], roofTint: [0x80b9af, 0x729e9b, 0x9bc5b8] },
+  meadow: { roof: [0xb85c3e] },
+  market: { tint: [0xffe0bc, 0xf2d6b5, 0xe8caa8], roof: [0xa84f34, 0xc06a42] },
+  harbor: { tint: [0xf0d4bb, 0xe7c9aa, 0xd8c2ad], roof: [0x9c5a44] },
+  forest: { tint: [0xd7e2c8, 0xc8d6b8, 0xe0d5b7], roof: [0x6d7a44] },
+  terrace: { tint: [0xe6d8bc, 0xd5c8ad, 0xc6c9bd], roof: [0xa8683f] },
+  stone: { tint: [0xc9d2d4, 0xbfc8ca, 0xd5d0c2], roof: [0x5d6a78] },
+  quarry: { tint: [0xc9d2d4, 0xbfc8ca, 0xd5d0c2], roof: [0x4c4550] },
+  stilt: { tint: [0xd8c797, 0xcac08e, 0xe0d0a4], roof: [0xc9a85c], lift: 4.8, stilts: true },
+  snow: { tint: [0xe7eef2, 0xdde7ec, 0xf1eee5], roof: [0xe8f0f6] },
+  steppe: { tint: [0xd6ae77, 0xc99a63, 0xe0bd88], roof: [0xc79a5e], flatRoof: true },
+  fisher: { tint: [0xc4dfd6, 0xb3d3cc, 0xd5e5d8], roof: [0x7d9b8a] },
 };
 const houseDetails = new Map();
-function addHouseDetail(key, material, x, y, z, sx, sy, sz, ry = 0) {
-  const id = `${key}:${material.uuid}`;
-  if (!houseDetails.has(id)) houseDetails.set(id, { material, placements: [] });
-  houseDetails.get(id).placements.push({ x, y, z, sx, sy, sz, ry });
+function addHouseDetail(key, material, x, y, z, sx, sy, sz, ry = 0, geometry = unitBox, rx = 0, rz = 0) {
+  const id = `${key}:${material.uuid}:${geometry.uuid}`;
+  if (!houseDetails.has(id)) houseDetails.set(id, { material, geometry, placements: [] });
+  houseDetails.get(id).placements.push({ x, y, z, sx, sy, sz, ry, rx, rz });
 }
 function flushHouseDetails(scene) {
   const dummy = new THREE.Object3D();
-  for (const { material, placements } of houseDetails.values()) {
-    const instances = new THREE.InstancedMesh(unitBox, material, placements.length);
+  for (const { material, geometry, placements } of houseDetails.values()) {
+    // One world-wide InstancedMesh per (material, geometry) batch: instances span the map, so
+    // frustum culling is off; non-instanced props are handled by main.js's distance cull.
+    const instances = new THREE.InstancedMesh(geometry, material, placements.length);
     instances.castShadow = false; instances.receiveShadow = false;
+    instances.frustumCulled = false;
     placements.forEach((p, i) => {
-      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.ry, 0); dummy.scale.set(p.sx, p.sy, p.sz); dummy.updateMatrix();
+      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.rx, p.ry, p.rz); dummy.scale.set(p.sx, p.sy, p.sz); dummy.updateMatrix();
       instances.setMatrixAt(i, dummy.matrix);
     });
-    instances.instanceMatrix.needsUpdate = true; scene.add(instances);
+    instances.instanceMatrix.needsUpdate = true;
+    scene.add(instances);
   }
   houseDetails.clear();
 }
@@ -454,7 +524,7 @@ function buildCottage(scene, x, z, variant, rand, assets, options = {}) {
   const y = terrainHeight(x, z), ry = options.ry ?? rand() * Math.PI * 2;
   const style = HOUSE_STYLES[options.style] || {}, h = options.h || 12.5 + rand() * 3;
   const tint = options.tint ?? (Array.isArray(style.tint) ? style.tint[variant % style.tint.length] : style.tint) ?? HOUSE_TINTS[variant % HOUSE_TINTS.length];
-  const roofTint = Array.isArray(style.roofTint) ? style.roofTint[variant % style.roofTint.length] : style.roofTint;
+  const roofColor = Array.isArray(style.roof) ? style.roof[variant % style.roof.length] : style.roof || 0xb85c3e;
   const lift = style.lift || 0;
   const world = (lx, lz) => [x + lx * Math.cos(ry) + lz * Math.sin(ry), z - lx * Math.sin(ry) + lz * Math.cos(ry)];
   if (assets) {
@@ -470,7 +540,14 @@ function buildCottage(scene, x, z, variant, rand, assets, options = {}) {
       const [wx, wz] = world(lx, 0);
       addHouseDetail('window-glow', windowMat, wx, y - 0.3 + lift + h * 0.62, wz, 0.16, 1.8, 1.35, ry);
     }
-    if (!style.flatRoof) addModel('fantasy/roof', 0, 0, h * 0.98, h * 0.62, Math.PI / 2, roofTint);
+    const roofH = h * (style.flatRoof ? 0.20 : Math.min(0.42, 0.34 + (variant % 3) * 0.05));
+    const roofBaseY = y - 0.3 + lift + h - 0.25;
+    addHouseDetail('gable-roof', roofMaterial(roofColor), x, roofBaseY, z, h * 1.18, roofH, h * 1.18, ry, gableRoofGeometry);
+    addHouseDetail('roof-ridge', wood, x, roofBaseY + roofH + 0.12, z, 0.55, 0.5, h * 1.22, ry);
+    for (const side of [-1, 1]) {
+      const [ex, ez] = world(side * h * 0.59, 0);
+      addHouseDetail('roof-eave', wood, ex, roofBaseY + 0.05, ez, 0.35, 0.55, h * 1.2, ry);
+    }
     if (options.extras !== false) {
       addModel('fantasy/fence', -7, 6, -0.5, 2.9, 0.3);
       addModel('fantasy/hedge', 7, 5, 0, 1.5);
@@ -486,16 +563,31 @@ function buildCottage(scene, x, z, variant, rand, assets, options = {}) {
         const [wx, wz] = world(lx, -h * 0.25); addHouseDetail('stilt-stair', wood, wx, y + 2.1, wz, 0.45, 4.2, 0.45, ry);
       }
     }
-    if (style.flatRoof) addHouseDetail('steppe-flat-roof', mat('steppeSandstone', 0xc69a5f), x, y - 0.3 + h + 0.35, z, h + 1.8, 0.7, h + 1.8, ry);
-    if (style.chimney) {
-      const [cx, cz] = world(h * 0.28, -h * 0.22);
-      addHouseDetail('snow-chimney', mat('snowChimney', 0x8b8179), cx, y - 0.3 + h + 2.1, cz, 1.7, 4.2, 1.7, ry);
+    if (variant % 2 === 0) {
+      const chimneyMat = mat('houseChimney', options.style === 'snow' ? 0xaeb5b9 : 0x887b70);
+      const [cx, cz] = world(h * 0.26, -h * 0.2);
+      const chimneyY = roofBaseY + roofH * 0.55;
+      addHouseDetail('house-chimney', chimneyMat, cx, chimneyY, cz, 1.6, 4.4, 1.6, ry);
+      addHouseDetail('house-chimney-cap', shadowStone, cx, chimneyY + 2.45, cz, 2, 0.5, 2, ry);
+      for (let puff = 0; puff < 3; puff++) {
+        const [sx, sz] = world(h * 0.26 + 0.65 + puff * 0.4, -h * 0.2 - puff * 0.18);
+        addHouseDetail('chimney-smoke', chimneySmokeMaterial, sx, chimneyY + 2.9 + puff * 1.35, sz, 1.2 + puff * 0.6, 1.2 + puff * 0.6, 1.2 + puff * 0.6, 0, unitSphere);
+      }
+    }
+    if (variant % 3 === 0) {
+      const [dx, dz] = world(h * 0.3, 0);
+      const dormerY = roofBaseY + roofH * 0.4;
+      const dormerWall = mat('houseDormer', tint);
+      addHouseDetail('dormer-body', dormerWall, dx, dormerY, dz, 2.2, 2.6, 2.6, ry);
+      addHouseDetail('dormer-roof', roofMaterial(roofColor), dx, dormerY + 1.15, dz, 3, 1.4, 3.2, ry + Math.PI / 2, gableRoofGeometry);
+      const [wx, wz] = world(h * 0.3, 1.42);
+      addHouseDetail('dormer-window', windowMat, wx, dormerY, wz, 1.25, 1.45, 0.12, ry);
     }
   } else {
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; g.scale.setScalar(0.82); scene.add(g);
     const w = 9 + rand() * 3.5, d = 7 + rand() * 2.5, bodyH = 5.5 + rand() * 1.8;
     box(g, stone, 0, 0.8, 0, w + 1, 1.6, d + 1); box(g, mat(`cottage${variant}`, [0xc6a77d, 0xb8c2a0, 0xd2b58e, 0xb68b71, 0xc7c1a7, 0x9fb4a7][variant % 6]), 0, bodyH / 2 + 1.4, 0, w, bodyH, d);
-    box(g, mat(`cottageRoof${variant}`, [0x8e5141, 0x665b50, 0x9c654b, 0x76514b, 0x6a665a, 0x985e47][variant % 6]), 0, bodyH + 4, 0, w + 2, 1.3, d + 2);
+    mesh(g, gableRoofGeometry, roofMaterial([0xb85c3e, 0xa84f34, 0xa8683f, 0x9c5a44, 0x6d7a44, 0x7d9b8a][variant % 6]), 0, bodyH + 1.2, 0, w + 2.4, 3.2, d + 2.4);
     box(g, windowMat, 0, bodyH * 0.62 + 1, d / 2 + 0.18, 1.4, 1.8, 0.2);
   }
   colliders.push({ x, z, r: Math.max(9, h * 0.62) });
