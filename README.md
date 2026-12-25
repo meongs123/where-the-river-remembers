@@ -4,9 +4,9 @@
 
 # Where the River Remembers — Follow the lanterns before the river takes them
 
-An open-world journey across a drowned river continent at dusk: chart 11 distinct districts as the tide rises and ebbs, ride skiff, gondola, and cart between shores, and bring five distant lanterns back into view before darkness settles.
+An open-world journey across a drowned river continent at dusk: chart 11 distinct districts as the tide rises and ebbs, ride skiff, gondola, cart, and horse between shores, and bring five distant lanterns back into view before darkness settles.
 
-**Content:** 11 districts · 48 landmarks (10 major + 38 POI) · 48 contracts · 3 vehicles · 120 memory shards · 32 NPCs · 2080 × 1520 map
+**Content:** 11 districts · 48 landmarks (10 major + 38 POI) · 48 contracts · 4 vehicles · 120 memory shards · 32 NPCs · 2080 × 1520 map
 
 ## Goal
 Light all 5 shore lanterns before the dusk timer runs out. The run begins with 185 seconds on the dusk clock, and each lantern lit adds +18 seconds (the fifth lantern wins the run). Dusk reaching zero with fewer than five lanterns lit ends the run.
@@ -16,7 +16,7 @@ Light all 5 shore lanterns before the dusk timer runs out. The run begins with 1
 - **48 landmarks** — 10 major landmarks and 38 points of interest (POIs) across the continent with discovery tracking.
 - **48 delivery contracts** — open the contract board (`B`) to accept routes shown on the active contract panel and map; delivering a contract awards coins and extra dusk seconds.
 - **120 memory shards** — scattered across the continent for exploration and ledger completion.
-- **3 vehicles** — **River Skiff** (6 docks along the canal), **Sky Gondola** (Bellwood ⇄ Glass Heights), and **Ember Cart** (Ember Market ⇄ Paper Harbor).
+- **4 vehicles** — **River Skiff** (6 docks along the canal), **Sky Gondola** (Bellwood ⇄ Glass Heights), **Ember Cart** (Ember Market ⇄ Paper Harbor), and **Horse** (stables at Lantern Fork, Ember Market, Paper Harbor, and Sunspire Steppe; `E` mount, `Shift` gallop).
 - **32 NPCs** — villagers and guards inhabiting the continent's settlements and routes.
 - **Full map & ledger** — press `M` for the 2080 × 1520 continent map (districts, roads, landmarks, active contract route) and `L` for the Valley Ledger (progress, current district, vehicles, achievements).
 - **Tide cycle** — a 60-second cycle that floods the low causeway during high water, pushing travelers onto the high terrace, bridge, or skiff.

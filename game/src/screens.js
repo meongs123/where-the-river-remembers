@@ -30,7 +30,7 @@ export function createScreens() {
       const card=(v,l)=>`<div class="stat-card"><b>${v}</b>${l}</div>`;
       const ach=(ok,t)=>`<div>${ok?'✓':'○'} ${t}</div>`;
       sBody.innerHTML=`<div class="stat-grid">${card(`${s.litCount||0}/5`,'Lantern shores lit')}${card(`${counts.contractsDone||0}/${CONTENT_COUNTS.contracts}`,'Contracts done')}${card(`${counts.shards||0}/${CONTENT_COUNTS.shards}`,'Memory shards')}${card(`${disc}/${CONTENT_COUNTS.landmarks}`,'Landmarks discovered')}${card(s.coins||0,'Coins')}${card(DISTRICTS.find(d=>d.id===s.district)?.name||s.district||'—','Current district')}</div>
-      <h3 style="color:#ffd98a;margin:16px 0 6px">Vehicles</h3><div>River Skiff — 6 docks on the canal<br>Sky Gondola — Bellwood ⇄ Glass Heights<br>Ember Cart — Ember Market ⇄ Paper Harbor</div>
+      <h3 style="color:#ffd98a;margin:16px 0 6px">Vehicles</h3><div>River Skiff — 6 docks on the canal<br>Sky Gondola — Bellwood ⇄ Glass Heights<br>Ember Cart — Ember Market ⇄ Paper Harbor<br>Horse — stables at Lantern Fork, Ember Market, Paper Harbor, Sunspire Steppe (E mount, Shift gallop)</div>
       <h3 style="color:#ffd98a;margin:16px 0 6px">Achievements</h3>${ach((s.litCount||0)>=1,'First Light — light a shore')}${ach((counts.contractsDone||0)>=5,'Contract Runner — 5 contracts')}${ach((counts.shards||0)>=40,'Shard Hunter — 40 shards')}${ach(disc>=24,'Continent Walker — discover 24 landmarks')}${ach((s.litCount||0)>=5,'Five Shores — beat the tide')}`;
     }
   }

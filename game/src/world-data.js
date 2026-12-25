@@ -156,7 +156,7 @@ export const CONTENT_COUNTS = {
   districts: DISTRICTS.length, // 11
   landmarks: MAJOR_LANDMARKS.length + POIS.length, // 10 + 38 = 48
   contracts: CONTRACTS.length, // 48
-  vehicles: 3, // target for later tasks
+  vehicles: 4,
   shards: SHARD_COUNT, // 120
   npcs: 32 // target for later tasks
 };

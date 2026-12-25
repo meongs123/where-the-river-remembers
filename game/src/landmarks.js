@@ -404,28 +404,131 @@ function buildWell(scene, x, z, ry, assets) {
   for (let i = before; i < g.children.length; i++) g.children[i].castShadow = false;
   colliders.push({ x, z, r: 3 });
 }
-function buildCottage(scene, x, z, variant, rand, assets) {
-  if (assets) {
-    const g = new THREE.Group(); g.position.set(x, terrainHeight(x, z), z); g.rotation.y = rand() * Math.PI * 2; scene.add(g);
-    buildHouseModel(g, assets, { h: 12.5 + rand() * 3, ry: 0, tint: [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc][variant] });
-    placeModel(assets, 'fantasy/fence', g, { x: -7, y: -0.5, z: 6, height: 2.9, ry: 0.3 });
-    placeModel(assets, 'fantasy/hedge', g, { x: 7, z: 5, height: 1.5 });
-    placeModel(assets, 'fantasy/lantern', g, { x: 5.5, z: 7, height: 6.2 });
-    colliders.push({ x, z, r: 9 });
-    return;
+// One entry per settlement district. House fronts face local +Z (door wall); ry=0 points +Z,
+// positive ry turns the front toward +X. Placement retries nudge
+// these ring slots deterministically around roads, water, existing props, and steep ground.
+export const HOUSE_PLACEMENTS = [
+  { district: 'Lantern Fork', x: 0, z: 118, count: 6, radius: 55, phase: -0.12, style: 'meadow', lanterns: true },
+  { district: 'Ember Market', x: 225, z: 72, count: 7, radius: 67, phase: 0.22, style: 'market', lanterns: true },
+  { district: 'Paper Harbor', x: -235, z: 92, count: 6, radius: 85, phase: -0.35, style: 'harbor', dry: true, lanterns: true },
+  { district: 'Bellwood', x: -118, z: -58, count: 4, radius: 66, phase: 0.1, style: 'forest' },
+  { district: 'Windmill Terraces', x: 128, z: -80, count: 3, radius: 68, phase: 0.4, style: 'terrace' },
+  { district: 'Glass Heights', x: 2, z: -132, count: 2, radius: 66, phase: 0.1, style: 'stone' },
+  { district: 'Reedmarsh', x: -90, z: 620, count: 3, radius: 70, phase: 0.3, style: 'stilt', dry: true },
+  { district: 'Frostmere', x: -820, z: -540, count: 3, radius: 74, phase: 0.25, style: 'snow' },
+  { district: 'Sunspire Steppe', x: 780, z: 430, count: 3, radius: 76, phase: 0.4, style: 'steppe' },
+  { district: 'Pearlwater Lagoon', x: -800, z: 380, count: 3, radius: 73, phase: -1, style: 'fisher', dry: true },
+  { district: 'Crystal Quarry', x: 820, z: -380, count: 2, radius: 74, phase: 0.2, style: 'stone' },
+];
+const HOUSE_TINTS = [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc];
+const HOUSE_STYLES = {
+  meadow: {}, market: { tint: [0xffe0bc, 0xf2d6b5, 0xe8caa8], roofTint: [0xb97650, 0xa96243, 0xc08753] },
+  harbor: { tint: [0xf0d4bb, 0xe7c9aa, 0xd8c2ad], roofTint: [0xb6694e, 0x95604d, 0xc17a55] },
+  forest: { tint: [0xd7e2c8, 0xc8d6b8, 0xe0d5b7] }, terrace: { tint: [0xe6d8bc, 0xd5c8ad, 0xc6c9bd] },
+  stone: { tint: [0xc9d2d4, 0xbfc8ca, 0xd5d0c2] },
+  stilt: { tint: [0xd8c797, 0xcac08e, 0xe0d0a4], roofTint: [0xd1b56e, 0xb99a5c], lift: 4.8, stilts: true },
+  snow: { tint: [0xe7eef2, 0xdde7ec, 0xf1eee5], roofTint: [0xdcecff, 0xcddce8, 0xe9edf0], chimney: true },
+  steppe: { tint: [0xd6ae77, 0xc99a63, 0xe0bd88], flatRoof: true },
+  fisher: { tint: [0xc4dfd6, 0xb3d3cc, 0xd5e5d8], roofTint: [0x80b9af, 0x729e9b, 0x9bc5b8] },
+};
+const houseDetails = new Map();
+function addHouseDetail(key, material, x, y, z, sx, sy, sz, ry = 0) {
+  const id = `${key}:${material.uuid}`;
+  if (!houseDetails.has(id)) houseDetails.set(id, { material, placements: [] });
+  houseDetails.get(id).placements.push({ x, y, z, sx, sy, sz, ry });
+}
+function flushHouseDetails(scene) {
+  const dummy = new THREE.Object3D();
+  for (const { material, placements } of houseDetails.values()) {
+    const instances = new THREE.InstancedMesh(unitBox, material, placements.length);
+    instances.castShadow = false; instances.receiveShadow = false;
+    placements.forEach((p, i) => {
+      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.ry, 0); dummy.scale.set(p.sx, p.sy, p.sz); dummy.updateMatrix();
+      instances.setMatrixAt(i, dummy.matrix);
+    });
+    instances.instanceMatrix.needsUpdate = true; scene.add(instances);
   }
-  const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rand() * Math.PI * 2; g.scale.setScalar(0.82); scene.add(g);
-  const w = 9 + rand() * 3.5, d = 7 + rand() * 2.5, h = 5.5 + rand() * 1.8;
-  box(g, stone, 0, 0.8, 0, w + 1, 1.6, d + 1); box(g, mat(`cottage${variant}`, [0xc6a77d, 0xb8c2a0, 0xd2b58e, 0xb68b71, 0xc7c1a7, 0x9fb4a7][variant]), 0, h / 2 + 1.4, 0, w, h, d);
-  // Two pitched roof planes meet at a raised ridge, with overhang and chimney.
-  box(g, mat(`cottageRoof${variant}`, [0x8e5141, 0x665b50, 0x9c654b, 0x76514b, 0x6a665a, 0x985e47][variant]), -w * 0.27, h + 4, 0, w * 0.66, 1.3, d + 2, -0.48);
-  box(g, mats[`cottageRoof${variant}`], w * 0.27, h + 4, 0, w * 0.66, 1.3, d + 2, 0.48);
-  box(g, stone, w * 0.27, h + 6, -d * 0.22, 1.8, 5.5, 2);
-  box(g, wood, 0, 3.4, d / 2 + 0.12, 2, 4.8, 0.3);
-  for (const wx of [-w * 0.28, w * 0.28]) { const win = box(g, windowMat, wx, h * 0.62 + 1, d / 2 + 0.18, 1.4, 1.8, 0.2); box(g, wood, wx, h * 0.62 + 1, d / 2 + 0.31, 0.18, 2.2, 0.14); }
-  for (const xoff of [-3, 3]) { box(g, wood, xoff, 3.5, d / 2 + 2, 0.3, 5.5, 0.3); box(g, lightWood, xoff, 6.5, d / 2 + 2, 0.35, 0.35, 4.2); }
-  box(g, lightWood, 0, 4.4, d / 2 + 2, 7, 0.35, 4.2);
-  colliders.push({ x, z, r: Math.max(w, d) * 0.68 });
+  houseDetails.clear();
+}
+function buildCottage(scene, x, z, variant, rand, assets, options = {}) {
+  const y = terrainHeight(x, z), ry = options.ry ?? rand() * Math.PI * 2;
+  const style = HOUSE_STYLES[options.style] || {}, h = options.h || 12.5 + rand() * 3;
+  const tint = options.tint ?? (Array.isArray(style.tint) ? style.tint[variant % style.tint.length] : style.tint) ?? HOUSE_TINTS[variant % HOUSE_TINTS.length];
+  const roofTint = Array.isArray(style.roofTint) ? style.roofTint[variant % style.roofTint.length] : style.roofTint;
+  const lift = style.lift || 0;
+  const world = (lx, lz) => [x + lx * Math.cos(ry) + lz * Math.sin(ry), z - lx * Math.sin(ry) + lz * Math.cos(ry)];
+  if (assets) {
+    const addModel = (key, lx, lz, py, height, modelRy = 0, modelTint) => {
+      const [wx, wz] = world(lx, lz);
+      registerModel(key, scene, { x: wx, y: y - 0.3 + lift + py, z: wz, height, ry: ry + modelRy, tint: modelTint, shadow: false });
+    };
+    addModel('fantasy/wall-door', 0, h * 0.5, 0, h, Math.PI / 2, tint);
+    addModel('fantasy/wall', 0, -h * 0.5, 0, h, Math.PI / 2, tint);
+    addModel('fantasy/wall-window-small', h * 0.5, 0, 0, h, 0, tint);
+    addModel('fantasy/wall-window-small', -h * 0.5, 0, 0, h, 0, tint);
+    for (const lx of [-h * 0.5, h * 0.5]) {
+      const [wx, wz] = world(lx, 0);
+      addHouseDetail('window-glow', windowMat, wx, y - 0.3 + lift + h * 0.62, wz, 0.16, 1.8, 1.35, ry);
+    }
+    if (!style.flatRoof) addModel('fantasy/roof', 0, 0, h * 0.98, h * 0.62, Math.PI / 2, roofTint);
+    if (options.extras !== false) {
+      addModel('fantasy/fence', -7, 6, -0.5, 2.9, 0.3);
+      addModel('fantasy/hedge', 7, 5, 0, 1.5);
+      if (options.lanterns ?? options.core ?? true) addModel('fantasy/lantern', 5.5, 7, 0, 6.2);
+    }
+    if (style.stilts) {
+      const postMat = mat('houseStilt', 0x684832), floorMat = mat('houseStiltFloor', 0xb08a5c);
+      for (const lx of [-h * 0.36, h * 0.36]) for (const lz of [-h * 0.36, h * 0.36]) {
+        const [wx, wz] = world(lx, lz); addHouseDetail('stilt-post', postMat, wx, y + 2.4, wz, 0.8, 4.8, 0.8, ry);
+      }
+      addHouseDetail('stilt-floor', floorMat, x, y + 4.45, z, h + 2, 0.75, h + 2, ry);
+      for (const lx of [-h * 0.3, h * 0.3]) {
+        const [wx, wz] = world(lx, -h * 0.25); addHouseDetail('stilt-stair', wood, wx, y + 2.1, wz, 0.45, 4.2, 0.45, ry);
+      }
+    }
+    if (style.flatRoof) addHouseDetail('steppe-flat-roof', mat('steppeSandstone', 0xc69a5f), x, y - 0.3 + h + 0.35, z, h + 1.8, 0.7, h + 1.8, ry);
+    if (style.chimney) {
+      const [cx, cz] = world(h * 0.28, -h * 0.22);
+      addHouseDetail('snow-chimney', mat('snowChimney', 0x8b8179), cx, y - 0.3 + h + 2.1, cz, 1.7, 4.2, 1.7, ry);
+    }
+  } else {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; g.scale.setScalar(0.82); scene.add(g);
+    const w = 9 + rand() * 3.5, d = 7 + rand() * 2.5, bodyH = 5.5 + rand() * 1.8;
+    box(g, stone, 0, 0.8, 0, w + 1, 1.6, d + 1); box(g, mat(`cottage${variant}`, [0xc6a77d, 0xb8c2a0, 0xd2b58e, 0xb68b71, 0xc7c1a7, 0x9fb4a7][variant % 6]), 0, bodyH / 2 + 1.4, 0, w, bodyH, d);
+    box(g, mat(`cottageRoof${variant}`, [0x8e5141, 0x665b50, 0x9c654b, 0x76514b, 0x6a665a, 0x985e47][variant % 6]), 0, bodyH + 4, 0, w + 2, 1.3, d + 2);
+    box(g, windowMat, 0, bodyH * 0.62 + 1, d / 2 + 0.18, 1.4, 1.8, 0.2);
+  }
+  colliders.push({ x, z, r: Math.max(9, h * 0.62) });
+}
+function buildSettlementHouses(scene, rand, assets) {
+  const result = { total: 0, districts: Object.fromEntries(HOUSE_PLACEMENTS.map(p => [p.district, { placed: 0, skipped: 0 }])) };
+  const occupied = [];
+  HOUSE_PLACEMENTS.forEach((district, dIndex) => {
+    for (let slot = 0; slot < district.count; slot++) {
+      const baseAngle = district.phase + slot * Math.PI * 2 / district.count;
+      let chosen = null;
+      for (let attempt = 0; attempt < 96 && !chosen; attempt++) {
+        const ring = Math.floor(attempt / 24), turn = attempt % 24;
+        const angle = baseAngle + (turn - 11.5) * 0.07 + ring * 0.025;
+        const radius = district.radius + ring * 5 + (turn % 3 - 1) * 2.5;
+        const x = district.x + Math.sin(angle) * radius, z = district.z - Math.cos(angle) * radius;
+        if (nearRoad(x, z, 18) || nearRoute(x, z, LOW_CAUSEWAY_ROUTE, 17) || nearRoute(x, z, HIGH_TERRACE_ROUTE, 17)) continue;
+        if (district.dry && terrainHeight(x, z) <= 1.2) continue;
+        if (colliders.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 10)) continue;
+        if (occupied.some(p => Math.hypot(x - p.x, z - p.z) < 20)) continue;
+        const half = 6.2, heights = [terrainHeight(x - half, z - half), terrainHeight(x + half, z - half), terrainHeight(x - half, z + half), terrainHeight(x + half, z + half)];
+        if (Math.max(...heights) - Math.min(...heights) > 6) continue;
+        chosen = { x, z, angle };
+      }
+      if (!chosen) { result.districts[district.district].skipped++; continue; }
+      occupied.push(chosen);
+      const facing = Math.atan2(district.x - chosen.x, district.z - chosen.z);
+      const variant = (dIndex + slot) % HOUSE_TINTS.length;
+      buildCottage(scene, chosen.x, chosen.z, variant, rand, assets, { ry: facing, style: district.style, lanterns: district.lanterns ?? false, h: 11 + rand() * 5 });
+      result.districts[district.district].placed++; result.total++;
+    }
+  });
+  return result;
 }
 function buildDressing(scene, updates, assets) {
   const rand = seeded();
@@ -454,6 +557,8 @@ function buildDressing(scene, updates, assets) {
     mesh(scene, unitSphere, shrubLight, x + 2.2, y + 1.25, z - 0.8, 2.7, 1.5, 2.3);
   }
   homes.forEach(([x,z], i) => buildCottage(scene, x, z, i, rand, assets));
+  const houseCounts = buildSettlementHouses(scene, rand, assets);
+  flushHouseDetails(scene);
   // Fork marker near spawn; split arrow boards point down each branch.
   const y = terrainHeight(-20, 104), post = new THREE.Group(); post.position.set(-20, y, 104); scene.add(post);
   cyl(post, mat('darkWood', 0x7d5a38), 0, 5.5, 0, 0.52, 0.68, 11, 8);
@@ -498,6 +603,7 @@ function buildDressing(scene, updates, assets) {
       plank.rotation.z = Math.atan2(terrainHeight(x1, z1) - terrainHeight(x0, z0), Math.hypot(x1 - x0, z1 - z0));
     }
   }
+  return houseCounts;
 }
 export function buildLandmarks(scene, assets = null) {
   colliders.length = 0; const updates = [], beaconsByLandmark = [], targets = [], builders = [buildTower, buildWindmill, buildObservatory, buildHarbor, buildMarket];
@@ -513,7 +619,7 @@ export function buildLandmarks(scene, assets = null) {
     pillar.position.y = 11; pillar.renderOrder = 4; marker.add(pillar);
     marker.visible = false; targets.push({ marker, ring, pillar, completed: false });
   });
-  buildDressing(scene, updates, assets);
+  const houses = buildDressing(scene, updates, assets);
   flushModelBatches(assets);
   const beacons = []; scene.traverse(o => { if (o.userData.beacon) beacons.push(o); });
   function setTargets(nextIndex, thenIndex) {
@@ -537,7 +643,7 @@ export function buildLandmarks(scene, assets = null) {
     const beacon = beaconsByLandmark[index], target = targets[index];
     if (beacon) { beacon.userData.completed = true; beacon.material.color.setHex(0xffc45f); beacon.material.opacity = 0.34; }
     if (target) { target.completed = true; target.pillar.visible = false; target.marker.visible = true; target.ring.material.color.setHex(0xffd16d); }
-  }, reset, update(timeSeconds) {
+  }, houses, reset, update(timeSeconds) {
     for (const fn of updates) fn(timeSeconds);
     for (const target of targets) if (target.marker.visible && !target.completed && target.pillar.visible) {
       const pulse = 0.88 + (Math.sin(timeSeconds * 3.2) + 1) * 0.16;

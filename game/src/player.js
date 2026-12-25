@@ -166,8 +166,8 @@ export function createPlayer(scene, colliders = [], assets = null) {
     const nxInput = inputX * cosCam + inputZ * sinCam, nzInput = -inputX * sinCam + inputZ * cosCam;
     const wet = terrainHeight(p.x, p.z) < 0.4 && routeDistance(p.x, p.z, LOW_CAUSEWAY_ROUTE) > 7 && routeDistance(p.x, p.z, HIGH_TERRACE_ROUTE) > 8 && !(Math.abs(p.x - 55) < 4 && Math.abs(p.z - 52) < 26);
     const inFloodCurrent = Boolean(env.flooded && !env.riding && Math.abs(p.x - 55) >= 5 && p.z >= riverZ(p.x) - 2 && p.z <= riverZ(p.x) + 32);
-    const riding = Boolean(env.riding);
-    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 62 : 30) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
+    const riding = Boolean(env.riding), horse = Boolean(env.horse);
+    const speed = riding ? 58 : horse ? (keys.ShiftLeft || keys.ShiftRight ? 86 : 54) * (wet && !inFloodCurrent ? 0.85 : 1) * (inFloodCurrent ? 0.35 : 1) : (keys.ShiftLeft || keys.ShiftRight ? 62 : 30) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
     target.set(nxInput * speed, nzInput * speed);
     velocity.lerp(target, 1 - Math.exp(-dt * (inputLen ? 7.5 : 12)));
     let nx = clamp(p.x + velocity.x * dt, riding ? -260 : minX, riding ? 160 : maxX);
@@ -182,12 +182,16 @@ export function createPlayer(scene, colliders = [], assets = null) {
     if (riding) {
       p.y = env.waterY + 0.55;
       jumpH = 0; grounded = true; floorY = p.y;
+    } else if (horse) {
+      floorY = floorHeight(p.x, p.z);
+      jumpH = 0; jumpV = 0; grounded = true;
+      p.y = floorY + 4.8;
     } else {
       const targetY = floorHeight(p.x, p.z);
       const maxStep = dt * 26;
       if (Math.abs(targetY - floorY) > 6) floorY = targetY;
       else floorY += clamp(targetY - floorY, -maxStep, maxStep);
-      if (keys.Space && grounded) { grounded = false; jumpV = 15.5; }
+      if (keys.Space && grounded && !horse) { grounded = false; jumpV = 15.5; }
       if (!grounded) {
         jumpV -= 44 * dt; jumpH += jumpV * dt;
         if (jumpH <= 0) { jumpH = 0; jumpV = 0; grounded = true; }
@@ -201,7 +205,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
     walkPhase += Math.min(distanceMoved * 0.45, dt * 14);
     if (mixer) {
       mixer.update(dt);
-      let desired = riding ? 'idle' : (actualSpeed >= 36 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
+      let desired = (riding || horse) ? 'idle' : (actualSpeed >= 36 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
       if (!grounded && actions.jump) desired = 'jump';
       setAction(desired);
       if (currentActionName === 'jump') actions.jump.setEffectiveTimeScale(1.15);
@@ -221,7 +225,7 @@ export function createPlayer(scene, colliders = [], assets = null) {
       rig.dist += (rig.targetDist - rig.dist) * blend;
       cameraRig.yaw = rig.yaw; cameraRig.pitch = rig.pitch; cameraRig.dist = rig.dist;
     }
-    const rig = env.cam || cameraRig, camTarget = new THREE.Vector3(p.x, floorY + 6, p.z);
+    const rig = env.cam || cameraRig, camTarget = new THREE.Vector3(p.x, floorY + (horse ? 7.5 : 6), p.z);
     const horizontal = Math.cos(rig.pitch), sinYaw = Math.sin(rig.yaw), cosYaw = Math.cos(rig.yaw);
     let effectiveDist = rig.dist, camX, camY, camZ;
     for (let i = 0; i < 4; i++) {

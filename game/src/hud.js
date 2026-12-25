@@ -22,8 +22,12 @@ export function createHud() {
   const toast = byId('toast'), popupEl = byId('popup'), distanceEl = byId('target-distance'), hookEl = byId('hook-line');
   const actionPrompt = byId('action-prompt'), actionPromptText = byId('action-prompt-text');
   const overlay = byId('game-overlay'), overlayTitle = byId('overlay-title'), overlayCopy = byId('overlay-copy');
-  let lastMap = 0, toastUntil = 0, popupTimer = 0, lastPrompt = null, lastHook = '';
-  function showToast(text, now = performance.now() / 1000) { toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2.4; }
+  let lastMap = 0, toastUntil = 0, toastTimer = 0, popupTimer = 0, lastPrompt = null, lastHook = '';
+  function clearToast() { clearTimeout(toastTimer); toastTimer = 0; toastUntil = 0; toast.classList.remove('visible'); }
+  function showToast(text, now = performance.now() / 1000) {
+    clearTimeout(toastTimer); toast.textContent = text; toast.classList.add('visible'); toastUntil = now + 2;
+    toastTimer = setTimeout(clearToast, 2000);
+  }
   function popup(text, color = '#ffe3b2') {
     popupEl.textContent = text; popupEl.style.color = color;
     popupEl.classList.remove('pop'); void popupEl.offsetWidth; popupEl.classList.add('pop');
@@ -32,8 +36,8 @@ export function createHud() {
   function showOverlay(title, copy) { overlayTitle.textContent = title; overlayCopy.textContent = copy; overlay.classList.add('visible'); }
   function hideOverlay() { overlay.classList.remove('visible'); }
   function resetTransient() {
-    toast.classList.remove('visible'); popupEl.classList.remove('pop');
-    clearTimeout(popupTimer); toastUntil = 0;
+    clearToast(); popupEl.classList.remove('pop');
+    clearTimeout(popupTimer);
     setActionPrompt(null);
   }
   function setActionPrompt(text) {
@@ -72,25 +76,30 @@ export function createHud() {
       const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = '#eafcff'; ctx.fill(); ctx.strokeStyle = '#35dcd9'; ctx.lineWidth = 1.4; ctx.stroke();
     });
-    route(LOW_CAUSEWAY_ROUTE, state.tide?.flooded ? '#e84f55' : state.tide?.level > 0.01 ? '#55b9d0' : '#e6bd72', [2, 3]);
-    route(HIGH_TERRACE_ROUTE, '#ad6548', [3, 3]);
     if (state.tide?.flooded) {
       const cx = mapX(-45), cy = mapY(52); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx-9, cy-9); ctx.lineTo(cx+9, cy+9); ctx.moveTo(cx+9, cy-9); ctx.lineTo(cx-9, cy+9); ctx.stroke();
       ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(cx - 9, cy - 9); ctx.lineTo(cx + 9, cy + 9); ctx.moveTo(cx + 9, cy - 9); ctx.lineTo(cx - 9, cy + 9); ctx.stroke();
     }
     const districtScale = Math.min(MAP_PLOT_WIDTH / WORLD_WIDTH, MAP_PLOT_HEIGHT / WORLD_HEIGHT);
-    DISTRICTS.forEach((d, i) => {
+    DISTRICTS.forEach(d => {
       const css = '#' + d.color.toString(16).padStart(6, '0'), x = mapX(d.x), y = mapY(d.z);
       ctx.beginPath(); ctx.arc(x, y, d.radius * districtScale + 2, 0, Math.PI * 2);
       ctx.fillStyle = css + '44'; ctx.fill(); ctx.strokeStyle = css; ctx.lineWidth = 1; ctx.stroke();
-      ctx.font = '7.5px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(20,27,17,.82)';
-      const labelY = y + (i % 2 ? 5 : -5);
-      const label = MINIMAP_NAMES[d.id] || d.name;
+    });
+    const coreTowns = ['lantern-fork', 'ember-market', 'paper-harbor'];
+    const priority = d => d.id === state.district ? 0 : coreTowns.includes(d.id) ? 1 + coreTowns.indexOf(d.id) : 4;
+    const labelOrder = [...DISTRICTS].sort((a, b) => priority(a) - priority(b));
+    const labelRects = [];
+    ctx.font = '7.5px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    labelOrder.forEach(d => {
+      const x = mapX(d.x), y = mapY(d.z), label = MINIMAP_NAMES[d.id] || d.name;
+      const labelY = y + (DISTRICTS.indexOf(d) % 2 ? 5 : -5), width = ctx.measureText(label).width + 2;
+      const rect = { left: x - width / 2, right: x + width / 2, top: labelY - 4.5, bottom: labelY + 4.5 };
+      if (labelRects.some(r => rect.left < r.right && rect.right > r.left && rect.top < r.bottom && rect.bottom > r.top)) return;
+      labelRects.push(rect); ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(20,27,17,.9)';
       ctx.strokeText(label, x, labelY); ctx.fillStyle = '#fff4d5'; ctx.fillText(label, x, labelY);
     });
-    ROADS.forEach(r => route(r.points, '#f3e2b3', [3, 3]));
     POIS.forEach(p => {
       ctx.beginPath(); ctx.arc(mapX(p.x), mapY(p.z), 1.6, 0, Math.PI * 2);
       ctx.fillStyle = '#fff6da'; ctx.fill();
@@ -99,6 +108,7 @@ export function createHud() {
       ctx.beginPath(); ctx.arc(mapX(p.x), mapY(p.z), 3.2, 0, Math.PI * 2);
       ctx.fillStyle = '#ffbc63'; ctx.fill();
     });
+    ROADS.forEach(r => route(r.points, '#f3e2b3', [3, 3]));
     if (state.player && state.activeContract && state.activeContract.to) {
       route([{ x: state.player.x, z: state.player.z }, { x: state.activeContract.to.x, z: state.activeContract.to.z }], '#ffbc63', [4, 4]);
     }
@@ -112,6 +122,17 @@ export function createHud() {
       if (!lit && !next && !then) { ctx.fillStyle = '#fff0c8'; ctx.font = 'bold 9px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.name[0], x, y); }
       if (next) { const pulse = radius + 2 + (Math.sin(now * 4) + 1) * 1.8; ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.strokeStyle = '#fff8df'; ctx.lineWidth = 2; ctx.stroke(); }
     });
+    route(LOW_CAUSEWAY_ROUTE, state.tide?.flooded ? '#e84f55' : state.tide?.level > 0.01 ? '#55b9d0' : '#e6bd72', [2, 3]);
+    route(HIGH_TERRACE_ROUTE, '#ad6548', [3, 3]);
+    if (state.player && state.activeContract && state.activeContract.to) {
+      route([{ x: state.player.x, z: state.player.z }, { x: state.activeContract.to.x, z: state.activeContract.to.z }], '#ffbc63', [4, 4]);
+    }
+    if (state.nextIndex >= 0) {
+      const p = LANDMARKS[state.nextIndex], x = mapX(p.x), y = mapY(p.z), pulse = 9 + (Math.sin(now * 4) + 1) * 1.8;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = '#ffbd4a'; ctx.fill();
+      ctx.strokeStyle = '#fff8df'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.stroke();
+    }
     if (state.marker) { ctx.beginPath(); ctx.arc(mapX(state.marker.x), mapY(state.marker.z), 4.4, 0, Math.PI * 2); ctx.fillStyle = '#e95e3b'; ctx.fill(); ctx.strokeStyle = '#fff0c5'; ctx.lineWidth = 1; ctx.stroke(); }
     const x = mapX(state.player.x), y = mapY(state.player.z);
     ctx.save(); ctx.translate(x, y); ctx.rotate(-(state.yaw || 0)); ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-7, 6.5); ctx.lineTo(0, 0); ctx.lineTo(7, 6.5); ctx.closePath();
@@ -140,9 +161,8 @@ export function createHud() {
       distanceEl.textContent = `${Math.round(Math.hypot(dx, dz))} m`;
       arrow.style.display = distanceEl.style.display = '';
     } else arrow.style.display = distanceEl.style.display = 'none';
-    if (now >= toastUntil) toast.classList.remove('visible');
     if (now - lastMap > 0.15) { drawMap(state, now); lastMap = now; }
     screens.update(state);
   }
-  return { update, showToast, popup, showOverlay, hideOverlay, resetTransient, setActionPrompt, overlay, toggleScreen: screens.toggle, isScreenOpen: screens.isOpen };
+  return { update, showToast, clearToast, popup, showOverlay, hideOverlay, resetTransient, setActionPrompt, overlay, toggleScreen: screens.toggle, isScreenOpen: screens.isOpen };
 }

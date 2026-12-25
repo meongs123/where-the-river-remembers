@@ -12,6 +12,7 @@ import { createSkiff } from './skiff.js';
 import { createNpcs } from './npcs.js';
 import { createTrade } from './trade.js';
 import { createVehicles } from './vehicles.js';
+import { createHorses } from './horse.js';
 import { loadAssets } from './assets.js';
 import { createAudio } from './audio.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.min.js';
@@ -192,8 +193,9 @@ const systems = createSystems(scene, terrainHeight, (kind, data) => {
 const vehicles = createVehicles(scene, terrainHeight, (kind, data) => {
   if (kind === 'arrive') hud.popup(`Arrived${data ? ': ' + data : ''}`, '#ffd98a');
 });
-let vehicleRiding = false;
+let vehicleRiding = false, mountedHorse = -1;
 const landmarks = buildLandmarks(scene, assets), player = createPlayer(scene, colliders, assets);
+const horses = createHorses(scene, terrainHeight);
 const dressing = createDressing(scene, terrainHeight);
 let courierLantern = null; player.group.traverse(o => { if (!courierLantern && o.isPointLight) courierLantern = o; });
 if (courierLantern) courierLantern.color.set(0xffb45e), courierLantern.distance = 58, courierLantern.intensity = 1.1;
@@ -206,9 +208,9 @@ const trade = createTrade({
   onClose() { closeTrade(); }
 });
 function closeTrade() { tradeOpen = false; trade.close(); }
-function nearMira() { const p = player.position; return Math.hypot(p.x - 211, p.z - 82) <= 16 && !riding; }
+function nearMira() { const p = player.position; return Math.hypot(p.x - 211, p.z - 82) <= 16 && !riding && mountedHorse < 0; }
 let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 185;
-let coins = 0, boostUntil = 0, tradeOpen = false, floodSeconds = 0, skiffRides = 0;
+let coins = 0, boostUntil = 0, tradeOpen = false, floodSeconds = 0, skiffRides = 0, horseRides = 0;
 const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
 let fpsWindowFrames = 0, fpsWindowSeconds = 0, previousTidePhase = tide.state.phase;
@@ -246,6 +248,8 @@ function performCanvasClick(clientX, clientY) {
   raycaster.setFromCamera(pointer, camera);
   const skiffHits = raycaster.intersectObjects([skiff.group, ...skiff.docks.map(d => d.group)], true);
   if (skiffHits.length && skiff.nearestDock(player.position, DOCK_RADIUS, riding) >= 0) { interact(); return; }
+  const horseHits = raycaster.intersectObject(horses.group, true);
+  if (horseHits.length && horses.nearHorse(player.position)) { interact(); return; }
   if (systems.canDeliver(player.position)) {
     const c = systems.deliver();
     coins += c.rewardCoins; duskRemaining += c.rewardSeconds;
@@ -334,6 +338,14 @@ function finish(nextMode) {
 function interact() {
   if (mode !== 'playing') return;
   const p = player.position;
+  if (mountedHorse >= 0) {
+    const h = horses.horses[mountedHorse], side = player.yaw + Math.PI / 2;
+    horses.dismount(mountedHorse);
+    player.setPosition(h.group.position.x + Math.cos(side) * 4.5, h.group.position.z + Math.sin(side) * 4.5);
+    mountedHorse = -1;
+    hud.showToast('Dismounted · E near a HORSE stable to ride again', elapsed);
+    return;
+  }
   const dockIndex = skiff.nearestDock(p, DOCK_RADIUS, riding);
   if (dockIndex >= 0) {
     const dock = skiff.docks[dockIndex];
@@ -351,6 +363,14 @@ function interact() {
     return;
   }
   if (riding) { hud.showToast('Sail to a glowing SKIFF ring, then press E to step ashore', elapsed); return; }
+  const horseNear = horses.nearHorse(p);
+  if (!vehicleRiding && horseNear) {
+    const h = horses.horses[horseNear.index];
+    player.setPosition(h.group.position.x, h.group.position.z);
+    mountedHorse = horseNear.index; horses.setMounted(mountedHorse, player.position, player.yaw); horseRides++;
+    hud.showToast('HORSE AWAY · Shift gallop · E dismount', elapsed);
+    return;
+  }
   if (systems.canDeliver(p)) { const c = systems.deliver(); coins += c.rewardCoins; duskRemaining += c.rewardSeconds; hud.popup(`CONTRACT DONE +${c.rewardSeconds}s +${c.rewardCoins} coins`, '#ffe3b2'); audio.bell(); return; }
   const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
     .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
@@ -365,7 +385,7 @@ function interact() {
     return;
   }
   const vNear = vehicles.nearVehicle(p);
-  if (!riding && vNear) {
+  if (!riding && mountedHorse < 0 && vNear) {
     vehicles.board(vNear.kind);
     vehicleRiding = true;
     hud.showToast(vNear.label, elapsed);
@@ -379,10 +399,13 @@ function currentActionPrompt() {
   const p = player.position;
   const dockIndex = skiff.nearestDock(p, DOCK_RADIUS, riding);
   if (riding) return dockIndex >= 0 ? 'Step Ashore' : null;
+  if (mountedHorse >= 0) return 'Dismount Horse';
   if (systems.canDeliver(p)) return 'Deliver Contract';
   const nearby = LANDMARKS.map((landmark, index) => ({ landmark, index, distance: Math.hypot(p.x - landmark.x, p.z - landmark.z) }))
     .filter(item => !lit[item.index] && item.distance <= 26).sort((a, b) => a.distance - b.distance)[0];
   if (nearby) return 'Light Lantern';
+  const horseNear = horses.nearHorse(p);
+  if (horseNear) return horseNear.label;
   const vNear = vehicles.nearVehicle(p);
   if (vNear) return vNear.label;
   if (dockIndex >= 0) return 'Board Skiff';
@@ -390,10 +413,10 @@ function currentActionPrompt() {
   return null;
 }
 function restart() {
-  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 185; elapsed = 0; tideOffset = 0;
+  mode = 'playing'; riding = false; mountedHorse = -1; horseRides = 0; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 185; elapsed = 0; tideOffset = 0;
   coins = 0; boostUntil = 0; floodSeconds = 0; skiffRides = 0; closeTrade();
   lastDuskT = -1; ambienceAccumulator = 0;
-  vehicles.reset(); vehicleRiding = false;
+  vehicles.reset(); vehicleRiding = false; horses.reset();
   systems.reset();
   landmarks.reset(); player.reset(SPAWN.x, SPAWN.z); skiff.reset(tide.state.waterY); player.resetCamera(camera); clearMarker();
   targetKey = '';
@@ -430,6 +453,7 @@ function syncTide() {
 function animate() {
   requestAnimationFrame(animate);
   const realDelta = clock.getDelta(), dt = Math.min(realDelta, 0.25), frozen = tradeOpen;
+  let horseSpeed01 = 0;
   if (mode === 'playing' && !frozen && !(hud.isScreenOpen && hud.isScreenOpen())) {
     elapsed += dt;
     systems.update(elapsed, player.position, systems.active()?.to);
@@ -439,13 +463,15 @@ function animate() {
   if (fpsWindowSeconds >= 0.5) { fps = fpsWindowFrames / fpsWindowSeconds; fpsWindowFrames = 0; fpsWindowSeconds = 0; }
   syncTide();
   if (mode === 'playing' && !frozen && !(hud.isScreenOpen && hud.isScreenOpen())) {
+    const oldHorseX = player.position.x, oldHorseZ = player.position.z;
     let pending = dt;
     while (pending > 0) {
       const batch = Math.min(pending, 0.1), steps = Math.max(1, Math.ceil(batch / (1 / 60))), step = batch / steps;
-      for (let i = 0; i < steps; i++) player.update(step, keys, camera, { flooded: tide.state.flooded, waterY: tide.state.waterY, riding, boost: elapsed < boostUntil, cam: cameraRig });
+      for (let i = 0; i < steps; i++) player.update(step, keys, camera, { flooded: tide.state.flooded, waterY: tide.state.waterY, riding, horse: mountedHorse >= 0, boost: elapsed < boostUntil, cam: cameraRig });
       pending -= batch;
     }
-    if (!riding && tide.state.flooded) {
+    horseSpeed01 = dt > 0 ? Math.min(1, Math.hypot(player.position.x - oldHorseX, player.position.z - oldHorseZ) / (86 * dt)) : 0;
+    if (!riding && mountedHorse < 0 && tide.state.flooded) {
       const fp = player.position, rz = riverZ(fp.x);
       if (fp.z >= rz - 2 && fp.z <= rz + 32) floodSeconds += dt;
     }
@@ -467,6 +493,7 @@ function animate() {
   const v = vehicles.update(dt, elapsed);
   if (v.pos) { player.setPosition(v.pos.x, v.pos.z); player.group.position.y = v.pos.y; }
   vehicleRiding = v.riding;
+  horses.update(dt, t, p, player.yaw, mountedHorse, horseSpeed01);
   if (!sunLast || sunLast.distanceToSquared(p) > 36) {
     const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
     sun.target.position.set(sx, sy, sz); sun.target.updateMatrixWorld();
@@ -598,7 +625,7 @@ window.__game = {
       contracts: systems.counts(), shards: systems.counts().shards, district: continent.district, discovered: Array.from(continent.discovered),
       tide: { level: Math.round(tide.state.level * 100) / 100, flooded: tide.state.flooded, phase: tide.state.phase, secondsToFlood: Math.round(tide.state.secondsToFlood) },
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
-      coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, floodSeconds: round(floodSeconds),
+      coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, horseRides, horse: horses.state(), floodSeconds: round(floodSeconds),
       camYaw: round(cameraRig.yaw * 180 / Math.PI), camPitch: round(cameraRig.pitch * 180 / Math.PI), camDist: round(cameraRig.dist), dragging: Boolean(cameraGesture?.moved),
       dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt(),
       vehicle: vehicles.state(),
@@ -612,6 +639,7 @@ window.__game = {
   contracts: systems.list,
   deliverContract: () => interact(),
   teleport(x, z) { player.setPosition(x, z); player.resetCamera(camera); },
+  mountHorse() { interact(); },
   resetCamera() { player.resetCamera(camera); }
 };
 animate();
