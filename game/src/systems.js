@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { CONTRACTS, DISTRICTS, MAJOR_LANDMARKS, shardPositions } from './world-data.js';
+import { CONTRACTS, DISTRICTS, MAJOR_LANDMARKS, SHARD_COUNT, shardPositions } from './world-data.js';
 
 export function createSystems(scene, terrainHeight, onEvent) {
   const allLocs = [...DISTRICTS, ...MAJOR_LANDMARKS];
   const placeOf = (id) => allLocs.find(l => l.id === id);
 
-  const count = 90;
+  const count = SHARD_COUNT;
   const positions = shardPositions();
   const geometry = new THREE.OctahedronGeometry(0.72, 0);
   const material = new THREE.MeshStandardMaterial({ color: 0xffc46b, emissive: 0xcc7a1a, emissiveIntensity: 0.9, flatShading: true });

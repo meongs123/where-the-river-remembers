@@ -53,6 +53,13 @@ function cyl(group, mat, rT, rB, h, x, y, z) {
   return mesh;
 }
 
+function segmentDistance(x, z, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const length2 = dx * dx + dz * dz;
+  const t = length2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / length2)) : 0;
+  return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+}
+
 export function createContinent(scene, assets, terrainHeight, onDiscover) {
   const group = new THREE.Group(); scene.add(group);
   const discovered = new Set(); let currentDistrict = null;
@@ -61,27 +68,35 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
   const darkWood = new THREE.MeshStandardMaterial({ color: 0x332211 });
   const terracotta = new THREE.MeshStandardMaterial({ color: 0xaa4422 });
   const brass = new THREE.MeshStandardMaterial({ color: 0xccaa00, metalness: 0.8, roughness: 0.2 });
-  const crystalMat = new THREE.MeshStandardMaterial({ emissive: 0x2fb9d8, color: 0x9fe8ff, flatShading: true, transparent: true, opacity: 0.92 });
+  const crystalMat = new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x2fb9d8, emissiveIntensity: 0.42, flatShading: true, transparent: true, opacity: 0.92 });
   const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
-  const reedMat = new THREE.MeshStandardMaterial({ color: 0x448844 });
+  const reedMat = new THREE.MeshStandardMaterial({ color: 0x526b42 });
+  const byId = (items, id) => items.find(item => item.id === id);
 
-  // CRYSTAL SPIRE
-  const spX = 560, spZ = -260; const spY = H(spX, spZ);
-  cyl(group, stone, 26, 26, 3, spX, spY, spZ);
-  for (let i = 0; i < 7; i++) {
-    const geo = new THREE.OctahedronGeometry(1, 0);
-    const m = new THREE.Mesh(geo, crystalMat);
-    const s = 3 + Math.random() * 3;
-    m.scale.set(s, 18 + Math.random() * 24, s);
-    m.position.set(spX + Math.cos(i) * 5, spY + 3 + 10, spZ + Math.sin(i) * 5);
-    m.rotation.set(Math.random(), Math.random(), Math.random());
-    group.add(m);
+  // CRYSTAL SPIRE: a stepped stone plinth supporting an upright shard cluster.
+  const spire = byId(MAJOR_LANDMARKS, 'crystal-spire');
+  const spX = spire.x, spZ = spire.z, spY = H(spX, spZ);
+  cyl(group, stone, 23, 27, 3, spX, spY, spZ);
+  cyl(group, stone, 18, 22, 3, spX, spY + 3, spZ);
+  cyl(group, stone, 13, 17, 2, spX, spY + 6, spZ);
+  const shardGeo = new THREE.OctahedronGeometry(1, 0);
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 7) * Math.PI * 2;
+    const height = i === 0 ? 44 : 24 + Math.random() * 16;
+    const radius = i === 0 ? 0 : 7 + Math.random() * 5;
+    const width = 2.5 + Math.random() * 2.5;
+    const shard = new THREE.Mesh(shardGeo, crystalMat);
+    shard.scale.set(width, height * 0.5, width * (0.85 + Math.random() * 0.3));
+    shard.position.set(spX + Math.cos(angle) * radius, spY + 8 + height * 0.5, spZ + Math.sin(angle) * radius);
+    shard.rotation.set((Math.random() - 0.5) * 0.28, angle, (Math.random() - 0.5) * 0.28);
+    group.add(shard);
   }
-  const core = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  core.position.set(spX, spY + 16, spZ); group.add(core);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(1.15, 12, 8), new THREE.MeshBasicMaterial({ color: 0xd9ffff }));
+  core.position.set(spX, spY + 11, spZ); group.add(core);
 
   // FROSTMERE SHRINE
-  const fsX = -560, fsZ = -380; const fsY = H(fsX, fsZ);
+  const frostShrine = byId(MAJOR_LANDMARKS, 'frostmere-shrine');
+  const fsX = frostShrine.x, fsZ = frostShrine.z; const fsY = H(fsX, fsZ);
   for (let i = 0; i < 9; i++) {
     const ang = (i / 9) * Math.PI * 2;
     cyl(group, stone, 2, 4, 8 + Math.random() * 5, fsX + Math.cos(ang) * 18, fsY, fsZ + Math.sin(ang) * 18);
@@ -91,7 +106,8 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
   lantern.position.set(fsX, fsY + 14, fsZ); group.add(lantern);
 
   // REEDMARSH GATE
-  const rmX = -60, rmZ = 430; const rmY = H(rmX, rmZ);
+  const reedGateLandmark = byId(MAJOR_LANDMARKS, 'reedmarsh-gate');
+  const rmX = reedGateLandmark.x, rmZ = reedGateLandmark.z; const rmY = H(rmX, rmZ);
   box(group, terracotta, 2.2, 22, 2.2, rmX - 9, rmY, rmZ, 0);
   box(group, terracotta, 2.2, 22, 2.2, rmX + 9, rmY, rmZ, 0);
   box(group, terracotta, 24, 2, 3, rmX, rmY + 20, rmZ, 0);
@@ -117,18 +133,58 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
   // Lanterns (if assets available)
   if (assets) {
     const lPos = [
-      {x: rmX - 10, z: rmZ - 5, height: H(rmX - 10, rmZ - 5), ry: 0, tint: 0xffffff},
-      {x: rmX + 10, z: rmZ - 5, height: H(rmX + 10, rmZ - 5), ry: 0, tint: 0xffffff},
-      {x: rmX - 10, z: rmZ + 5, height: H(rmX - 10, rmZ + 5), ry: 0, tint: 0xffffff},
-      {x: rmX + 10, z: rmZ + 5, height: H(rmX + 10, rmZ + 5), ry: 0, tint: 0xffffff}
+      {x: rmX - 10, y: H(rmX - 10, rmZ - 5), z: rmZ - 5, height: 4.5, ry: 0, tint: 0xffffff},
+      {x: rmX + 10, y: H(rmX + 10, rmZ - 5), z: rmZ - 5, height: 4.5, ry: 0, tint: 0xffffff},
+      {x: rmX - 10, y: H(rmX - 10, rmZ + 5), z: rmZ + 5, height: 4.5, ry: 0, tint: 0xffffff},
+      {x: rmX + 10, y: H(rmX + 10, rmZ + 5), z: rmZ + 5, height: 4.5, ry: 0, tint: 0xffffff}
     ];
     placeModelBatch(assets, 'fantasy/lantern', group, lPos);
   }
 
-  MAJOR_LANDMARKS.forEach(l => addLabel(group, l.name, l.x, H(l.x, l.z) + 34, l.z, 25, 0xffffff));
+  // SUNSPIRE MONOLITH: stepped ochre monument, amber crown, and standing-stone ring.
+  const monolith = byId(MAJOR_LANDMARKS, 'sunspire-monolith');
+  const smX = monolith.x, smZ = monolith.z, smY = H(smX, smZ);
+  const warmStone = new THREE.MeshStandardMaterial({ color: 0xb7783d, roughness: 0.86 });
+  const amberCrystal = new THREE.MeshStandardMaterial({ color: 0xffc15b, emissive: 0xc66c18, emissiveIntensity: 0.38, flatShading: true });
+  cyl(group, warmStone, 13, 16, 3, smX, smY, smZ);
+  cyl(group, warmStone, 10, 13, 4, smX, smY + 3, smZ);
+  const obelisk = new THREE.Mesh(new THREE.ConeGeometry(10, 34, 4), warmStone);
+  obelisk.position.set(smX, smY + 24, smZ); obelisk.rotation.y = Math.PI / 4; group.add(obelisk);
+  const monolithTip = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), amberCrystal);
+  monolithTip.scale.set(3, 8, 3); monolithTip.position.set(smX, smY + 45, smZ); group.add(monolithTip);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, sx = smX + Math.cos(a) * 21, sz = smZ + Math.sin(a) * 21;
+    cyl(group, warmStone, 2, 3.2, 11 + (i % 2) * 2, sx, H(sx, sz), sz);
+  }
+  box(group, terracotta, 0.35, 12, 0.35, smX - 12, smY + 23, smZ + 2, 0);
+  box(group, warmStone, 4.5, 3.5, 0.25, smX - 14.2, smY + 31, smZ + 2, 0);
+  box(group, terracotta, 0.35, 10, 0.35, smX + 12, smY + 21, smZ - 2, 0);
+  const steppeLantern = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb64d }));
+  steppeLantern.position.set(smX + 15, smY + 5, smZ + 15); group.add(steppeLantern);
+
+  // PEARLWATER BEACON: banded lighthouse with gallery, pearl crown, and dock.
+  const beacon = byId(MAJOR_LANDMARKS, 'pearlwater-beacon');
+  const pbX = beacon.x, pbZ = beacon.z, pbY = H(pbX, pbZ);
+  const beaconWhite = new THREE.MeshStandardMaterial({ color: 0xe7e3d2, roughness: 0.7 });
+  const beaconTeal = new THREE.MeshStandardMaterial({ color: 0x367f7e, roughness: 0.58 });
+  cyl(group, beaconWhite, 5, 7, 5, pbX, pbY, pbZ);
+  cyl(group, beaconTeal, 4.2, 5, 9, pbX, pbY + 5, pbZ);
+  cyl(group, beaconWhite, 3.5, 4.2, 10, pbX, pbY + 14, pbZ);
+  cyl(group, beaconTeal, 2.8, 3.5, 8, pbX, pbY + 24, pbZ);
+  cyl(group, beaconWhite, 5.2, 5.2, 1.5, pbX, pbY + 32, pbZ);
+  cyl(group, beaconTeal, 2.6, 3, 4, pbX, pbY + 33.5, pbZ);
+  const pearl = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0xc9ffff }));
+  pearl.position.set(pbX, pbY + 39.5, pbZ); group.add(pearl);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    cyl(group, beaconWhite, 0.25, 0.25, 2.2, pbX + Math.cos(a) * 5.5, pbY + 32, pbZ + Math.sin(a) * 5.5);
+  }
+  for (let i = 0; i < 9; i++) box(group, darkWood, 3.2, 0.55, 2.2, pbX - 3 - i * 3.2, H(pbX - 3 - i * 3.2, pbZ + 13), pbZ + 13, 0);
+
+  MAJOR_LANDMARKS.forEach(l => addLabel(group, l.name, l.x, H(l.x, l.z) + 40, l.z, 25, 0xffffff));
   DISTRICTS.forEach(d => {
     if (!MAJOR_LANDMARKS.find(l => l.name === d.name)) {
-      addLabel(group, d.name, d.x, H(d.x, d.z) + 42, d.z, 29, d.color);
+      addLabel(group, d.name, d.x, H(d.x, d.z) + 48, d.z, 29, d.color);
     }
   });
 
@@ -196,7 +252,7 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
       case 'grove':
         for (let i = 0; i < 3; i++) {
           const a = (i / 3) * Math.PI * 2;
-          push('nature/tree_oak', p.x + Math.cos(a) * 7, p.z + Math.sin(a) * 7, 15, a);
+          push('nature/tree_oak', p.x + Math.cos(a) * 7, p.z + Math.sin(a) * 7, 25, a);
         }
         for (let i = 0; i < 3; i++) {
           const a = (i / 3) * Math.PI * 2 + 0.5;
@@ -229,7 +285,7 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
         push('nature/sign', p.x + 2, p.z, 3, 0);
         break;
     }
-    addLabel(group, p.name, p.x, H(p.x, p.z) + 13, p.z, 13, 0xd7a65c);
+    addLabel(group, p.name, p.x, H(p.x, p.z) + 16, p.z, 13, 0xd7a65c);
   });
 
   if (assets) {
@@ -242,7 +298,7 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
 
   // Density generation
   const treeKeys = ['nature/tree_oak', 'nature/tree_default', 'fantasy/tree'];
-  const oliveTints = [0x9db380, 0x86a860, 0xb5c48a];
+  const oliveTints = [0x778b4a, 0x657b3d, 0x9b9a56];
 
   const shouldSkipRoadside = (x, z) => {
     for (const d of DISTRICTS || []) {
@@ -283,7 +339,7 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
           const tz = cz + perpZ * offsetDist * side;
           if (!shouldSkipRoadside(tx, tz) && rng() < 0.65) {
             const tKey = treeKeys[Math.floor(rng() * treeKeys.length)];
-            const height = 13 + rng() * 7;
+            const height = rng() < 0.2 ? 13 + rng() * 4 : 22 + rng() * 10;
             const tint = oliveTints[Math.floor(rng() * oliveTints.length)];
             pushRoadside(tKey, tx, tz, height, rng() * Math.PI * 2, tint);
           }
@@ -318,15 +374,16 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
       bwBatches[fullKey].placements.push({ x, y: H(x, z), z, height, ry: ry || 0 });
     };
     let count = 0;
-    while (count < 160) {
+    while (count < 220) {
       const ang = rng() * Math.PI * 2;
-      const r = 60 + rng() * 115;
-      if (r < 55) continue;
+      const r = 60 + rng() * 130;
       const x = -118 + Math.cos(ang) * r;
       const z = -58 + Math.sin(ang) * r;
+      if (Math.hypot(x + 118, z + 58) < 26 || Math.hypot(x, z - 118) < 26 ||
+          (ROADS || []).some(road => (road.points || []).some((pt, i, pts) => i < pts.length - 1 && segmentDistance(x, z, pt, pts[i + 1]) < 12))) continue;
       const tKey = treeKeys[Math.floor(rng() * treeKeys.length)];
       const tint = oliveTints[Math.floor(rng() * oliveTints.length)];
-      pushBW(tKey, x, z, 13 + rng() * 7, rng() * Math.PI * 2, tint);
+      pushBW(tKey, x, z, 22 + rng() * 10, rng() * Math.PI * 2, tint);
       count++;
     }
     if (assets) {
@@ -345,12 +402,13 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
       fmBatches[fullKey].placements.push({ x, y: H(x, z), z, height, ry: ry || 0 });
     };
     let count = 0;
-    while (count < 120) {
+    while (count < 150) {
       const ang = rng() * Math.PI * 2;
       const r = 50 + rng() * 160;
-      const x = -560 + Math.cos(ang) * r;
-      const z = -380 + Math.sin(ang) * r;
-      pushFM('nature/tree_pineTallA_detailed', x, z, 15 + rng() * 9, rng() * Math.PI * 2, 0xe8f2f8);
+      const frost = byId(DISTRICTS, 'frostmere-peak');
+      const x = frost.x + Math.cos(ang) * r;
+      const z = frost.z + Math.sin(ang) * r;
+      pushFM('nature/tree_pineTallA_detailed', x, z, 24 + rng() * 10, rng() * Math.PI * 2, 0xc2d4d8);
       count++;
     }
     if (assets) {
@@ -373,8 +431,9 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
     while (count < 90) {
       const ang = rng() * Math.PI * 2;
       const r = 40 + rng() * 160;
-      const x = 560 + Math.cos(ang) * r;
-      const z = -260 + Math.sin(ang) * r;
+      const quarry = byId(DISTRICTS, 'crystal-quarry');
+      const x = quarry.x + Math.cos(ang) * r;
+      const z = quarry.z + Math.sin(ang) * r;
       const rKey = rockKeys[Math.floor(rng() * rockKeys.length)];
       pushQR(rKey, x, z, 5 + rng() * 6, rng() * Math.PI * 2);
       count++;
@@ -391,12 +450,13 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
     for (let i = 0; i < 70; i++) {
       const ang = rng() * Math.PI * 2;
       const r = 40 + rng() * 160;
-      const x = 560 + Math.cos(ang) * r;
-      const z = -260 + Math.sin(ang) * r;
+      const quarry = byId(DISTRICTS, 'crystal-quarry');
+      const x = quarry.x + Math.cos(ang) * r;
+      const z = quarry.z + Math.sin(ang) * r;
       const y = H(x, z);
       dummy.position.set(x, y + 2, z);
       dummy.scale.set(1 + rng() * 1.5, 3 + rng() * 5, 1 + rng() * 1.5);
-      dummy.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
+      dummy.rotation.set((rng() - 0.5) * 0.24, rng() * Math.PI * 2, (rng() - 0.5) * 0.24);
       dummy.updateMatrix();
       shardMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -412,17 +472,59 @@ export function createContinent(scene, assets, terrainHeight, onDiscover) {
     for (let i = 0; i < 260; i++) {
       const ang = rng() * Math.PI * 2;
       const r = 20 + rng() * 170;
-      const x = -60 + Math.cos(ang) * r;
-      const z = 430 + Math.sin(ang) * r;
+      const marsh = byId(DISTRICTS, 'reedmarsh');
+      const x = marsh.x + Math.cos(ang) * r;
+      const z = marsh.z + Math.sin(ang) * r;
       const y = H(x, z);
-      dummy.position.set(x, y + 2.4, z);
-      dummy.scale.set(1, 1, 1);
+      const reedHeight = 7 + rng() * 4;
+      dummy.position.set(x, y + reedHeight * 0.48, z);
+      dummy.scale.set(1, reedHeight / 5.5, 1);
       dummy.rotation.set(0, rng() * Math.PI * 2, (rng() - 0.5) * 0.24);
       dummy.updateMatrix();
       marshMesh.setMatrixAt(i, dummy.matrix);
     }
     marshMesh.instanceMatrix.needsUpdate = true;
     group.add(marshMesh);
+  }
+
+  // Expanded-map field belts: batched trees between the named districts and roads.
+  {
+    const fieldBatches = {};
+    const pushFieldTree = (key, x, z, height, tint) => {
+      const fullKey = key + '|' + tint;
+      if (!fieldBatches[fullKey]) fieldBatches[fullKey] = { key, tint, placements: [] };
+      fieldBatches[fullKey].placements.push({ x, y: H(x, z), z, height, ry: rng() * Math.PI * 2 });
+    };
+    const clearOfFeatures = (x, z) => {
+      for (const d of DISTRICTS) if (Math.hypot(x - d.x, z - d.z) < 34) return false;
+      for (const road of ROADS) {
+        const points = road.points || [];
+        for (let i = 0; i < points.length - 1; i++) if (segmentDistance(x, z, points[i], points[i + 1]) < 12) return false;
+      }
+      if (Math.abs(z - (52 + 8 * Math.sin(x * 0.008))) < 18) return false;
+      if (Math.abs(H(x + 4, z) - H(x - 4, z)) > 7 || Math.abs(H(x, z + 4) - H(x, z - 4)) > 7) return false;
+      return true;
+    };
+    const belts = [
+      { count: 170, x0: -720, x1: -300, z0: -330, z1: 180, key: 'nature/tree_oak', tint: 0x657b3d },
+      { count: 190, x0: 300, x1: 720, z0: 250, z1: 700, key: 'nature/tree_tall', tint: 0xa9904e },
+      { count: 170, x0: -1010, x1: -550, z0: 180, z1: 700, key: 'nature/tree_tall', tint: 0x6e9189 },
+      { count: 90, x0: -350, x1: 180, z0: 470, z1: 735, key: 'nature/tree_oak', tint: 0x647747 }
+    ];
+    for (const belt of belts) {
+      let accepted = 0, attempts = 0;
+      while (accepted < belt.count && attempts++ < belt.count * 12) {
+        const x = belt.x0 + rng() * (belt.x1 - belt.x0);
+        const z = belt.z0 + rng() * (belt.z1 - belt.z0);
+        if (!clearOfFeatures(x, z)) continue;
+        const height = rng() < 0.12 ? 13 + rng() * 3 : 22 + rng() * 10;
+        pushFieldTree(belt.key, x, z, height, belt.tint);
+        accepted++;
+      }
+    }
+    if (assets) Object.values(fieldBatches).forEach(b => {
+      if (b.placements.length) placeModelBatch(assets, b.key, group, b.placements, { tint: b.tint });
+    });
   }
 
   // District gates

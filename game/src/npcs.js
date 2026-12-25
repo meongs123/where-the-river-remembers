@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { terrainHeight } from './terrain.js';
+import { CONTENT_COUNTS } from './world-data.js';
 import { cloneCharacter, findClip } from './assets.js';
 
 const geos = {
@@ -30,8 +31,7 @@ function nameplate(name) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true, opacity: 1 }));
-  // Slightly smaller than the old 9.5x1.9 so staggered plates read as a crowd, not a wall.
-  sp.scale.set(8.55, 1.71, 1);
+  sp.scale.set(6.4, 1.28, 1);
   sp.renderOrder = 5;
   return sp;
 }
@@ -48,7 +48,7 @@ function emoteBubble() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
-  sp.scale.set(2.0, 2.0, 1);
+  sp.scale.set(1.6, 1.6, 1);
   sp.visible = false;
   sp.renderOrder = 5;
   return sp;
@@ -64,10 +64,10 @@ function buildNpc(name, x, z, index, assets) {
   let mixer = null;
   const actions = {};
   if (character) {
-    // KayKit model: normalize to 5.0 world units, feet at group origin (group has no scale).
+    // KayKit model: normalize to 5.7 world units, feet at group origin (group has no scale).
     const box = new THREE.Box3().setFromObject(character.group);
     const size = box.getSize(new THREE.Vector3());
-    const s = size.y > 0 ? 5.0 / size.y : 1;
+    const s = size.y > 0 ? 5.7 / size.y : 1;
     character.group.scale.setScalar(s);
     character.group.position.y = -box.min.y * s;
     const modelRoot = new THREE.Group();
@@ -106,10 +106,10 @@ function buildNpc(name, x, z, index, assets) {
   }
   const plate = nameplate(name);
   // Stagger plate height on a +0.4 cycle of 3 so adjacent NPCs don't stack labels.
-  plate.position.set(0, 6.1 + [0, 0.4, 0.8][index % 3], 0);
+  plate.position.set(0, 6.8 + [0, 0.4, 0.8][index % 3], 0);
   group.add(plate);
   const emote = emoteBubble();
-  emote.position.set(0, 7.3, 0);
+  emote.position.set(0, 8.0, 0);
   group.add(emote);
   group.position.set(x, 0, z);
   return { group, plate, emote, mixer, actions, hasModel: Boolean(character) };
@@ -125,9 +125,11 @@ export function createNpcs(scene, assets = null) {
     { x: -118, z: -58, offsets: [[-12, 9], [11, 7]], names: ['Sister Bell · shrine', 'Fen · mushroom gatherer'] },
     { x: 128, z: -80, offsets: [[-13, 8], [12, 10]], names: ['Marta · miller', 'Joss · grain runner'] },
     { x: 2, z: -132, offsets: [[-11, 8], [10, 6]], names: ['Professor Vale · observatory', 'Iris · lens polisher'] },
-    { x: 560, z: -260, offsets: [[-14, 10], [13, 8]], names: ['Dain · quarry boss', 'Sef · crystal cutter'] },
-    { x: -560, z: -380, offsets: [[10, 9]], names: ['Yara · snow shrine'] },
-    { x: -60, z: 430, offsets: [[-12, 8], [11, 9]], names: ['Moss · reed weaver', 'Pip · frog catcher'] },
+    { x: 820, z: -380, offsets: [[-14, 10], [13, 8]], names: ['Dain · quarry boss', 'Sef · crystal cutter'] },
+    { x: -820, z: -540, offsets: [[10, 9], [-11, 8]], names: ['Yara · snow shrine', 'Noor · aurora watcher'] },
+    { x: -90, z: 620, offsets: [[-12, 8], [11, 9], [0, -14]], names: ['Moss · reed weaver', 'Pip · frog catcher', 'Juni · marsh guide'] },
+    { x: 780, z: 430, offsets: [[-13, 9], [10, 11], [2, -13]], names: ['Kaito · steppe runner', 'Amara · sun cloth', 'Boro · cartwright'] },
+    { x: -800, z: 380, offsets: [[-12, 10], [13, 7], [0, -14]], names: ['Lina · pearl diver', 'Ondre · beacon keeper', 'Miri · crane feeder'] },
   ];
   const npcs = [];
   let index = 0;
@@ -206,13 +208,16 @@ export function createNpcs(scene, assets = null) {
       const y = terrainHeight(n.pos.x, n.pos.y);
       n.group.position.set(n.pos.x, n.hasModel ? y : y + Math.sin(t * 2 + n.bobPhase) * 0.12, n.pos.y);
       if (camera) {
-        // Nameplate + emote fade by camera distance: full under 32, gone past 62.
-        const o = THREE.MathUtils.clamp(1 - (camera.position.distanceTo(n.group.position) - 32) / 30, 0, 1);
+        const distance = camera.position.distanceTo(n.group.position);
+        const o = THREE.MathUtils.clamp(1 - (distance - 40) / 38, 0, 1);
+        const plateScale = THREE.MathUtils.clamp(distance / 46, 0.62, 1.15);
+        n.plate.scale.set(6.4 * plateScale, 1.28 * plateScale, 1);
         n.plate.material.opacity = o;
         n.emote.material.opacity = o;
         n.plate.visible = o > 0.02;
       }
     }
   }
+  if (npcs.length !== CONTENT_COUNTS.npcs) throw new Error(`NPC count ${npcs.length} does not match content data ${CONTENT_COUNTS.npcs}`);
   return { update, count: npcs.length };
 }

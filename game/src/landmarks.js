@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
+import { LANDMARKS, DISTRICTS, ROADS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { terrainHeight } from './terrain.js';
 import { placeModel, placeModelBatch } from './assets.js';
 import { flagstone } from './proc-textures.js';
@@ -70,8 +70,8 @@ function buildTowerModel(g, assets) {
   placeModel(assets, 'pirate/tower-complete-small', g, { x: -18, z: 11, height: 25, ry: -0.3 });
   placeModel(assets, 'pirate/rocks-a', g, { x: 15, z: 13, height: 6, ry: 1.1 });
   placeModel(assets, 'nature/rock_largeA', g, { x: -13, z: -10, height: 5, ry: 2.2 });
-  registerModel('fantasy/lantern', g, { x: 12, z: 9, height: 4.6 });
-  registerModel('fantasy/lantern', g, { x: -13, z: 8, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: 12, z: 9, height: 6.4 });
+  registerModel('fantasy/lantern', g, { x: -13, z: 8, height: 6.4 });
   // Bell hung on a timber frame beside the tower: two posts, crossbar, bell with rim and clapper.
   cyl(g, wood, 13.5, 5, -7, 0.35, 0.45, 10, 8); cyl(g, wood, 18.5, 5, -7, 0.35, 0.45, 10, 8);
   box(g, wood, 16, 10, -7, 6.2, 0.7, 0.7);
@@ -134,7 +134,7 @@ function addWindmillRotor(g, updates) {
 }
 function buildWindmillModel(g, updates, assets) {
   placeModel(assets, 'pirate/tower-complete-small', g, { height: 34, ry: 0.3 });
-  const main = placeModel(assets, 'fantasy/windmill', g, { y: 13, height: 40, ry: Math.PI / 2 });
+  const main = placeModel(assets, 'fantasy/windmill', g, { y: 11, height: 34, ry: Math.PI / 2 });
   if (!main) return false;
   addWindmillRotor(g, updates);
   buildHouseModel(g, assets, { x: -22, z: 5, h: 11, ry: 0.5 });
@@ -189,8 +189,8 @@ function buildObservatoryModel(g, assets) {
   cyl(g, wood, 0, 21.5, 0, 1.6, 1.6, 5.5, 10);
   box(g, brass, -3.6, 24.5, 0, 2.6, 1.4, 0.9);
   placeModel(assets, 'fantasy/banner-red', g, { x: -15, z: 9, height: 11, ry: 0.5 });
-  registerModel('fantasy/lantern', g, { x: 13, z: 10, height: 4.6 });
-  registerModel('fantasy/lantern', g, { x: -13, z: -8, height: 4.6 });
+  registerModel('fantasy/lantern', g, { x: 13, z: 10, height: 6.4 });
+  registerModel('fantasy/lantern', g, { x: -13, z: -8, height: 6.4 });
   placeModel(assets, 'nature/stone_largeA', g, { x: 16, z: -9, height: 4.5, ry: 1.4 });
   for (let x = -16; x <= 16; x += 8) registerModel('fantasy/fence', g, { x, y: -0.45, z: 19, height: 3.1, ry: -x * 0.02 });
   return true;
@@ -244,7 +244,7 @@ function buildHarborModel(g, updates, assets) {
   placeModel(assets, 'pirate/bottle', g, { x: 24, z: 10.5, y: 2.35, height: 1.2 });
   placeModel(assets, 'pirate/mast', g, { x: -29, z: -3, height: 21 });
   placeModel(assets, 'pirate/flag', g, { x: -29, y: 14.5, z: -3, height: 6, ry: 0.4 });
-  for (const [x, z] of [[28, 12], [-29, 7], [10, 14]]) registerModel('fantasy/lantern', g, { x, z, height: 4.8 });
+  for (const [x, z] of [[28, 12], [-29, 7], [10, 14]]) registerModel('fantasy/lantern', g, { x, z, height: 6.6 });
   return true;
 }
 function buildHarbor(g, updates, assets) {
@@ -371,20 +371,22 @@ function nearRoute(x, z, route, threshold) {
   for (let i = 1; i < route.length; i++) { const a = route[i - 1], b = route[i], dx = b.x - a.x, dz = b.z - a.z; const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1); if (Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < threshold) return true; }
   return false;
 }
+function nearRoad(x, z, threshold) { return ROADS.some(road => nearRoute(x, z, road.points, threshold)); }
 const TREE_KEYS = ['nature/tree_oak', 'nature/tree_default', 'nature/tree_tall', 'nature/tree_pineTallA_detailed', 'nature/tree_pineRoundA', 'fantasy/tree', 'fantasy/tree-high-round'];
 function buildTree(scene, x, z, r, h, autumn, rand, assets) {
   if (assets) {
     const key = TREE_KEYS[Math.floor(rand() * TREE_KEYS.length)];
-    const tint = autumn ? 0xe8b07e : (key.startsWith('nature/') ? 0xc9a86a : 0xffb873);
+    const tint = autumn ? 0xe8b07e : (key.startsWith('nature/') ? 0x9db380 : 0xd9a066);
     if (assets.models.has(key)) {
-      registerModel(key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.2, ry: rand() * Math.PI * 2, tint });
+      registerModel(key, scene, { x, y: terrainHeight(x, z) - 0.3, z, height: h * 1.75, ry: rand() * Math.PI * 2, tint });
       return; // trees cast shadows; InstancedMesh keeps castShadow via the batch defaults
     }
   }
+  const treeHeight = h * 1.75;
   const y = terrainHeight(x, z), group = new THREE.Group(); group.position.set(x, y, z); group.rotation.z = (rand() - 0.5) * 0.2; scene.add(group);
-  cyl(group, mat('bark', 0x64452f), 0, h * 0.34, 0, r * 0.34, r * 0.52, h * 0.72, 7, rand() * 0.5);
+  cyl(group, mat('bark', 0x64452f), 0, treeHeight * 0.34, 0, r * 0.34, r * 0.52, treeHeight * 0.72, 7, rand() * 0.5);
   const greens = autumn ? [0xb87543, 0xd18a4e] : [0x346b4e, 0x50815a];
-  for (let i = 0; i < 4; i++) { const s = r * (0.85 + rand() * 0.15); mesh(group, unitSphere, mat(`leaf-${greens[i % 2]}`, greens[i % 2]), (rand() - 0.5) * r * 0.7, h * (0.56 + i * 0.085), (rand() - 0.5) * r * 0.7, s * (0.85 + rand() * 0.2), s * (0.8 + rand() * 0.18), s * (0.85 + rand() * 0.2)); }
+  for (let i = 0; i < 4; i++) { const s = r * (0.85 + rand() * 0.15); mesh(group, unitSphere, mat(`leaf-${greens[i % 2]}`, greens[i % 2]), (rand() - 0.5) * r * 0.7, treeHeight * (0.56 + i * 0.085), (rand() - 0.5) * r * 0.7, s * (0.85 + rand() * 0.2), s * (0.8 + rand() * 0.18), s * (0.85 + rand() * 0.2)); }
 }
 function buildWell(scene, x, z, ry, assets) {
   const y = terrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
@@ -405,10 +407,10 @@ function buildWell(scene, x, z, ry, assets) {
 function buildCottage(scene, x, z, variant, rand, assets) {
   if (assets) {
     const g = new THREE.Group(); g.position.set(x, terrainHeight(x, z), z); g.rotation.y = rand() * Math.PI * 2; scene.add(g);
-    buildHouseModel(g, assets, { h: 10.5 + rand() * 2.5, ry: 0, tint: [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc][variant] });
+    buildHouseModel(g, assets, { h: 12.5 + rand() * 3, ry: 0, tint: [0xffffff, 0xffe8cc, 0xdcead2, 0xf2d8c8, 0xe8e2cc, 0xd2e4dc][variant] });
     placeModel(assets, 'fantasy/fence', g, { x: -7, y: -0.5, z: 6, height: 2.9, ry: 0.3 });
     placeModel(assets, 'fantasy/hedge', g, { x: 7, z: 5, height: 1.5 });
-    placeModel(assets, 'fantasy/lantern', g, { x: 5.5, z: 7, height: 4.2 });
+    placeModel(assets, 'fantasy/lantern', g, { x: 5.5, z: 7, height: 6.2 });
     colliders.push({ x, z, r: 9 });
     return;
   }
@@ -428,15 +430,16 @@ function buildCottage(scene, x, z, variant, rand, assets) {
 function buildDressing(scene, updates, assets) {
   const rand = seeded();
   let planted = 0, tries = 0;
-  while (planted < 55 && tries++ < 1200) {
-    const x = -415 + rand() * 830, z = -275 + rand() * 530;
-    if (Math.abs(z - riverZ(x)) < 66 || nearRoute(x, z, LOW_CAUSEWAY_ROUTE, 40) || nearRoute(x, z, HIGH_TERRACE_ROUTE, 40)) continue;
-    if (Math.hypot(x, z - 118) < 30 || (z > 50 && z < 210 && Math.abs(x) < 145) || (z < 135 && z > -220 && Math.abs(x) < 72)) continue;
+  while (planted < 150 && tries++ < 4000) {
+    const x = -900 + rand() * 1800, z = -640 + rand() * 1280;
+    if (Math.abs(z - riverZ(x)) < 66 || nearRoute(x, z, LOW_CAUSEWAY_ROUTE, 46) || nearRoute(x, z, HIGH_TERRACE_ROUTE, 46) || nearRoad(x, z, 14)) continue;
+    if (Math.hypot(x, z - 118) < 36 || (z > 50 && z < 210 && Math.abs(x) < 145) || (z < 135 && z > -220 && Math.abs(x) < 72)) continue;
+    if (DISTRICTS.some(p => Math.hypot(x - p.x, z - p.z) < 40)) continue;
     if (LANDMARKS.some(p => Math.hypot(x - p.x, z - p.z) < 58)) continue;
-    const r = 4 + rand() * 2.5, h = 10 + rand() * 7; buildTree(scene, x, z, r, Math.min(17.9, h), rand() < 0.18, rand, assets);
+    const r = 4 + rand() * 2.5, h = 10 + rand() * 7; buildTree(scene, x, z, r, h, rand() < 0.18, rand, assets);
     planted++;
   }
-  const homes = [[-330,-70],[-250,-5],[-78,18],[82,10],[335,-95],[90,220]];
+  const homes = [[-330,-70],[-250,-5],[-78,18],[82,10],[335,-95],[90,220],[640,330],[-640,300],[420,520],[-420,-420]];
   // Distinct midground silhouettes frame the fork without crowding its center.
   for (const [x, z, r, h] of [[-178,-18,7,16], [188,-32,7,16], [-218,-106,6,13], [220,-128,6,14], [-82,-176,5,12], [86,-196,5,13]]) buildTree(scene, x, z, r, h, false, rand, assets);
   const shrubMat = mat('midgroundShrub', 0x557650), shrubLight = mat('midgroundShrubLight', 0x71885b);

@@ -2,22 +2,25 @@
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
-# Where the River Remembers — 9 districts, 36 landmarks, 36 contracts, 3 vehicles
+# Where the River Remembers — Follow the lanterns before the river takes them
 
-An open-world journey across a drowned river continent at dusk: chart nine distinct districts as the tide rises and ebbs, ride skiff, gondola, and cart between shores, and bring five distant lanterns back into view before darkness settles.
+An open-world journey across a drowned river continent at dusk: chart 11 distinct districts as the tide rises and ebbs, ride skiff, gondola, and cart between shores, and bring five distant lanterns back into view before darkness settles.
+
+**Content:** 11 districts · 48 landmarks (10 major + 38 POI) · 48 contracts · 3 vehicles · 120 memory shards · 32 NPCs · 2080 × 1520 map
 
 ## Goal
-Light all 5 shore lanterns before the dusk timer runs out. The run begins with 150 seconds on the dusk clock, and each lantern lit adds +15 seconds (except the final fifth lantern, which wins the run). Dusk reaching zero with fewer than five lanterns lit ends the run.
+Light all 5 shore lanterns before the dusk timer runs out. The run begins with 185 seconds on the dusk clock, and each lantern lit adds +18 seconds (the fifth lantern wins the run). Dusk reaching zero with fewer than five lanterns lit ends the run.
 
 ## Open World Systems
-- **9 named districts** — Lantern Fork, Ember Market, Paper Harbor, Bellwood, Windmill Terraces, Glass Heights, Crystal Quarry, Frostmere Peak, and Reedmarsh.
-- **36 landmarks** — 8 major landmarks and 28 points of interest (POIs) across the continent with discovery tracking.
-- **36 delivery contracts** — open the contract board (`B`) to accept routes shown on the active contract panel and map; delivering a contract awards coins and extra dusk seconds.
-- **90 memory shards** — scattered across the continent for exploration and ledger completion.
+- **11 named districts** — explore distinct settlements and landscapes across the continent.
+- **48 landmarks** — 10 major landmarks and 38 points of interest (POIs) across the continent with discovery tracking.
+- **48 delivery contracts** — open the contract board (`B`) to accept routes shown on the active contract panel and map; delivering a contract awards coins and extra dusk seconds.
+- **120 memory shards** — scattered across the continent for exploration and ledger completion.
 - **3 vehicles** — **River Skiff** (6 docks along the canal), **Sky Gondola** (Bellwood ⇄ Glass Heights), and **Ember Cart** (Ember Market ⇄ Paper Harbor).
-- **24 NPCs** — villagers and guards inhabiting the continent's settlements and routes.
-- **Full map & ledger** — press `M` for the full continent map (districts, roads, landmarks, active contract route) and `L` for the Valley Ledger (progress, current district, vehicles, achievements).
+- **32 NPCs** — villagers and guards inhabiting the continent's settlements and routes.
+- **Full map & ledger** — press `M` for the 2080 × 1520 continent map (districts, roads, landmarks, active contract route) and `L` for the Valley Ledger (progress, current district, vehicles, achievements).
 - **Tide cycle** — a 60-second cycle that floods the low causeway during high water, pushing travelers onto the high terrace, bridge, or skiff.
+- **Tall trees** — towering trees shape the skyline and frame routes through the continent.
 - **Trade with Mira** — visit Mira at the Ember Market (`E` when nearby) to spend coins on extra dusk time or a sprint oil boost.
 
 ## Controls
@@ -32,6 +35,9 @@ Light all 5 shore lanterns before the dusk timer runs out. The run begins with 1
 - **G** — cycle graphics quality
 - **R** — restart run
 - **Click** — place a route marker
+- **Drag** — orbit the camera
+- **Mouse wheel** — zoom
+- **C** — reset camera view
 
 ## Run locally
 From the repository root:

@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildTerrain, buildWater, buildRoutes, terrainHeight, riverZ, updateWater, updateGrassWind } from './terrain.js';
-import { LANDMARKS, SPAWN } from './world-data.js';
+import { LANDMARKS, SPAWN, CONTENT_COUNTS } from './world-data.js';
 import { createContinent } from './continent.js';
 import { createSystems } from './systems.js';
 import { buildLandmarks, colliders } from './landmarks.js';
@@ -49,7 +49,7 @@ sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00
 const sunDir = new THREE.Vector3(-20, 58, -238).normalize(); let sunLast = null; // north, 13.6° elevation: disc sits upper-center-left of the spawn frame clear of the task panel; descends into the north horizon
 scene.add(sun); scene.add(sun.target);
 
-// Dusk sky: color stops pair as [day, dusk] and lerp over the 90-second dusk window.
+// Dusk sky: color stops pair as [day, dusk] and lerp over the 185-second dusk window.
 const DUSK_STOPS = [0, 0.48, 0.79, 1];
 const DUSK_COLORS = {
   sky: [['#6fa8b8', '#3a3670'], ['#a8c8b8', '#6a558f'], ['#e8cfa6', '#b45f76'], ['#f6d9ae', '#e07f52']],
@@ -187,7 +187,7 @@ if (loadingOverlay) loadingOverlay.classList.add('hidden');
 const ground = buildTerrain(scene, assets), water = buildWater(scene);
 const continent = createContinent(scene, assets, terrainHeight, (name, kind) => hud.showToast(`Discovered: ${name} (${kind})`));
 const systems = createSystems(scene, terrainHeight, (kind, data) => {
-  if (kind === 'shard') { hud.popup(`MEMORY SHARD ${data}/90`, '#ffd98a'); audio.bell(); }
+  if (kind === 'shard') { hud.popup(`MEMORY SHARD ${data}/${CONTENT_COUNTS.shards}`, '#ffd98a'); audio.bell(); }
 });
 const vehicles = createVehicles(scene, terrainHeight, (kind, data) => {
   if (kind === 'arrive') hud.popup(`Arrived${data ? ': ' + data : ''}`, '#ffd98a');
@@ -207,13 +207,16 @@ const trade = createTrade({
 });
 function closeTrade() { tradeOpen = false; trade.close(); }
 function nearMira() { const p = player.position; return Math.hypot(p.x - 211, p.z - 82) <= 16 && !riding; }
-let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 150;
+let mode = 'playing', riding = false, lit = Array(LANDMARKS.length).fill(false), duskRemaining = 185;
 let coins = 0, boostUntil = 0, tradeOpen = false, floodSeconds = 0, skiffRides = 0;
 const DOCK_RADIUS = 14;
 let elapsed = 0, tideOffset = 0, marker = null, markerObject = null, targetKey = '', fps = 0;
 let fpsWindowFrames = 0, fpsWindowSeconds = 0, previousTidePhase = tide.state.phase;
 let ambienceAccumulator = 0;
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(), glowing = [];
+const cameraRig = player.cameraRig;
+const cameraPointers = new Map();
+let cameraGesture = null, pinchStartDistance = 0, pinchStartZoom = 40;
 scene.traverse(obj => { if (obj.userData.glow) glowing.push(obj); });
 
 function rankedUnlit() {
@@ -236,31 +239,87 @@ function setMarker(x, z) {
   pennant.position.set(0.42, 2.15, 0); pennant.rotation.z = -Math.PI / 2; markerObject.add(pennant);
   const light = new THREE.PointLight(0xffaa4f, 0.8, 14); light.position.y = 2; markerObject.add(light);
 }
-function onPointerDown(event) {
-  if (event.button !== 0 || mode !== 'playing') return;
+function screensOpen() { return Boolean(hud.isScreenOpen && hud.isScreenOpen()); }
+function performCanvasClick(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
-  pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  pointer.set((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
   const skiffHits = raycaster.intersectObjects([skiff.group, ...skiff.docks.map(d => d.group)], true);
   if (skiffHits.length && skiff.nearestDock(player.position, DOCK_RADIUS, riding) >= 0) { interact(); return; }
   if (systems.canDeliver(player.position)) {
     const c = systems.deliver();
-    coins += c.rewardCoins;
-    duskRemaining += c.rewardSeconds;
+    coins += c.rewardCoins; duskRemaining += c.rewardSeconds;
     hud.popup(`CONTRACT DONE +${c.rewardSeconds}s +${c.rewardCoins} coins`);
-    audio.bell();
-    return;
+    audio.bell(); return;
   }
   const hits = raycaster.intersectObject(ground, false);
   if (hits.length) setMarker(hits[0].point.x, hits[0].point.z);
 }
-renderer.domElement.addEventListener('pointerdown', onPointerDown);
+function onPointerDown(event) {
+  if (mode !== 'playing' || tradeOpen || screensOpen()) return;
+  if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
+  event.preventDefault();
+  const canvas = renderer.domElement;
+  try { canvas.setPointerCapture(event.pointerId); } catch {}
+  cameraPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (!cameraGesture) cameraGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, button: event.button, moved: false, multi: false };
+  else cameraGesture.multi = true;
+  if (cameraPointers.size === 2) {
+    const pts = [...cameraPointers.values()];
+    pinchStartDistance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    pinchStartZoom = cameraRig.targetDist;
+    cameraGesture.multi = true;
+  }
+}
+function onPointerMove(event) {
+  if (!cameraPointers.has(event.pointerId)) return;
+  event.preventDefault();
+  const prev = cameraPointers.get(event.pointerId);
+  cameraPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (cameraPointers.size >= 2) {
+    if (cameraGesture) cameraGesture.multi = true;
+    const pts = [...cameraPointers.values()].slice(0, 2);
+    const distance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (pinchStartDistance > 0 && distance > 0) cameraRig.targetDist = THREE.MathUtils.clamp(pinchStartZoom * pinchStartDistance / distance, 22, 72);
+    return;
+  }
+  if (!cameraGesture || cameraGesture.id !== event.pointerId || cameraGesture.multi) return;
+  if (Math.hypot(event.clientX - cameraGesture.x, event.clientY - cameraGesture.y) >= 5) cameraGesture.moved = true;
+  if (cameraGesture.moved) {
+    cameraRig.targetYaw -= (event.clientX - prev.x) * 0.005;
+    cameraRig.targetPitch = THREE.MathUtils.clamp(cameraRig.targetPitch - (event.clientY - prev.y) * 0.005, 10 * Math.PI / 180, 65 * Math.PI / 180);
+  }
+}
+function onPointerUp(event) {
+  if (!cameraPointers.has(event.pointerId)) return;
+  const gesture = cameraGesture;
+  const totalMovement = gesture ? Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) : Infinity;
+  if (gesture && totalMovement >= 5) gesture.moved = true;
+  const click = gesture && totalMovement < 5 && !gesture.moved && !gesture.multi && gesture.id === event.pointerId && gesture.button === 0 && cameraPointers.size === 1;
+  cameraPointers.delete(event.pointerId);
+  try { renderer.domElement.releasePointerCapture(event.pointerId); } catch {}
+  if (!cameraPointers.size) { cameraGesture = null; pinchStartDistance = 0; }
+  else if (cameraGesture) cameraGesture.multi = true;
+  if (click && mode === 'playing' && !tradeOpen && !screensOpen()) performCanvasClick(event.clientX, event.clientY);
+}
+function onPointerCancel(event) {
+  cameraPointers.delete(event.pointerId);
+  if (!cameraPointers.size) { cameraGesture = null; pinchStartDistance = 0; }
+  else if (cameraGesture) cameraGesture.multi = true;
+}
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', onPointerDown);
+canvas.addEventListener('pointermove', onPointerMove);
+canvas.addEventListener('pointerup', onPointerUp);
+canvas.addEventListener('pointercancel', onPointerCancel);
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+canvas.addEventListener('wheel', event => { event.preventDefault(); cameraRig.targetDist = THREE.MathUtils.clamp(cameraRig.targetDist + event.deltaY * 0.025, 22, 72); }, { passive: false });
 window.addEventListener('pointerdown', () => audio.unlock());
 function finish(nextMode) {
   if (mode !== 'playing') return;
   mode = nextMode;
   if (mode === 'won') {
-    const rank = duskRemaining >= 55 ? 'S' : duskRemaining >= 32 ? 'A' : duskRemaining >= 14 ? 'B' : 'C';
+    const rank = duskRemaining >= 68 ? 'S' : duskRemaining >= 40 ? 'A' : duskRemaining >= 18 ? 'B' : 'C';
     let best = elapsed;
     try {
       const stored = Number(localStorage.getItem('wtr-best-seconds'));
@@ -300,8 +359,8 @@ function interact() {
     coins += 1;
     audio.bell();
     const finalLantern = lit.every(Boolean);
-    hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +15s · +1 koin', '#ffe3b2');
-    if (!finalLantern) duskRemaining += 15;
+    hud.popup(finalLantern ? 'LANTERN LIT · +1 koin' : 'LANTERN LIT +18s · +1 koin', '#ffe3b2');
+    if (!finalLantern) duskRemaining += 18;
     if (finalLantern) finish('won');
     return;
   }
@@ -331,12 +390,12 @@ function currentActionPrompt() {
   return null;
 }
 function restart() {
-  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 150; elapsed = 0; tideOffset = 0;
+  mode = 'playing'; riding = false; lit = Array(LANDMARKS.length).fill(false); duskRemaining = 185; elapsed = 0; tideOffset = 0;
   coins = 0; boostUntil = 0; floodSeconds = 0; skiffRides = 0; closeTrade();
   lastDuskT = -1; ambienceAccumulator = 0;
   vehicles.reset(); vehicleRiding = false;
   systems.reset();
-  landmarks.reset(); player.reset(SPAWN.x, SPAWN.z); skiff.reset(tide.state.waterY); player.snapCamera(camera); clearMarker();
+  landmarks.reset(); player.reset(SPAWN.x, SPAWN.z); skiff.reset(tide.state.waterY); player.resetCamera(camera); clearMarker();
   targetKey = '';
   for (const key of Object.keys(keys)) keys[key] = false;
   previousTidePhase = ''; hud.hideOverlay(); hud.resetTransient();
@@ -349,6 +408,7 @@ window.addEventListener('keydown', event => {
   if(event.code==='KeyN'){audio.toggleMute();return;} if(event.code==='KeyM'){hud.toggleScreen('map');return;} if(event.code==='KeyB'){hud.toggleScreen('board');return;} if(event.code==='KeyL'){hud.toggleScreen('ledger');return;}
   if (event.code === 'Escape') { hud.toggleScreen(null); closeTrade(); return; }
   if (event.code === 'KeyR') { restart(); return; }
+  if (event.code === 'KeyC') { player.resetCamera(camera); return; }
   if (event.code === 'KeyG') { cycleGraphics(); return; }
   if (mode !== 'playing') return;
   if (tradeOpen && (event.code === 'KeyE' || event.code === 'KeyF')) return;
@@ -382,7 +442,7 @@ function animate() {
     let pending = dt;
     while (pending > 0) {
       const batch = Math.min(pending, 0.1), steps = Math.max(1, Math.ceil(batch / (1 / 60))), step = batch / steps;
-      for (let i = 0; i < steps; i++) player.update(step, keys, camera, { flooded: tide.state.flooded, waterY: tide.state.waterY, riding, boost: elapsed < boostUntil });
+      for (let i = 0; i < steps; i++) player.update(step, keys, camera, { flooded: tide.state.flooded, waterY: tide.state.waterY, riding, boost: elapsed < boostUntil, cam: cameraRig });
       pending -= batch;
     }
     if (!riding && tide.state.flooded) {
@@ -413,7 +473,7 @@ function animate() {
     sun.position.set(sx + sunDir.x * 220, sy + sunDir.y * 220, sz + sunDir.z * 220);
     sunLast = p.clone();
   }
-  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 150));
+  const duskNow = Math.min(1, Math.max(0, 1 - duskRemaining / 185));
   updateDusk(duskNow);
   fireflies.position.set(p.x, p.y, p.z);
   {
@@ -525,7 +585,7 @@ const graphicsButton = document.getElementById('graphics-btn');
 graphicsButton.addEventListener('click', event => { event.stopPropagation(); cycleGraphics(); });
 applyGraphics(graphicsMode);
 window.addEventListener('resize', resize);
-player.reset(SPAWN.x, SPAWN.z); player.snapCamera(camera);
+player.reset(SPAWN.x, SPAWN.z); player.resetCamera(camera);
 window.__game = {
   scene, camera, renderer, terrainHeight,
   assets: { loaded: assets.loaded, failed: assets.failed },
@@ -539,6 +599,7 @@ window.__game = {
       tide: { level: Math.round(tide.state.level * 100) / 100, flooded: tide.state.flooded, phase: tide.state.phase, secondsToFlood: Math.round(tide.state.secondsToFlood) },
       yaw: round(player.yaw), elapsed: round(elapsed), fps: round(fps), riding,
       coins, tradeOpen, boost: elapsed < boostUntil, skiffRides, floodSeconds: round(floodSeconds),
+      camYaw: round(cameraRig.yaw * 180 / Math.PI), camPitch: round(cameraRig.pitch * 180 / Math.PI), camDist: round(cameraRig.dist), dragging: Boolean(cameraGesture?.moved),
       dock: skiff.nearestDock(p, DOCK_RADIUS, riding), prompt: currentActionPrompt(),
       vehicle: vehicles.state(),
       graphics: { mode: graphicsMode, effective: graphicsBloomOn ? 'high' : 'low', bloom: graphicsBloomOn, pixelRatio: graphicsPixelRatio, autoDropped: graphicsAutoDropped } };
@@ -550,6 +611,7 @@ window.__game = {
   setGraphics(mode) { applyGraphics(typeof mode === 'string' ? mode : 'auto'); },
   contracts: systems.list,
   deliverContract: () => interact(),
-  teleport(x, z) { player.setPosition(x, z); player.snapCamera(camera); }
+  teleport(x, z) { player.setPosition(x, z); player.resetCamera(camera); },
+  resetCamera() { player.resetCamera(camera); }
 };
 animate();

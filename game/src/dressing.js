@@ -95,7 +95,7 @@ export function createDressing(scene, terrainHeight) {
 
   // Hanging lantern under arch
   const lanternGroup = new THREE.Group();
-  lanternGroup.position.set(225, gwTerrainY + 12.5, gwZ);
+  lanternGroup.position.set(225, gwTerrainY + 14.3, gwZ);
   const lSphere = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), crystalAmberMat);
   const lCap = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.4, 8), brassMat);
   lCap.position.y = 0.4;
@@ -193,7 +193,7 @@ export function createDressing(scene, terrainHeight) {
 
   // 5. Street lanterns (8 total: market street x205..245 step10 z88, harbor x-255..-215 step10 z104)
   const lanternLampGeom = new THREE.SphereGeometry(0.45, 12, 12);
-  const postGeom = createLathe([[0.4, 0], [0.2, 1], [0.2, 6.5]], 8);
+  const postGeom = createLathe([[0.4, 0], [0.2, 1], [0.2, 8.3]], 8);
   
   // Create sprite texture for glow
   const spriteCanvas = document.createElement('canvas');
@@ -222,13 +222,13 @@ export function createDressing(scene, terrainHeight) {
       group.add(post);
 
       const lamp = new THREE.Mesh(lanternLampGeom, crystalAmberMat);
-      lamp.position.set(x, ty + 6.5, groupInfo.z);
+      lamp.position.set(x, ty + 8.3, groupInfo.z);
       group.add(lamp);
       lanternPosts.push(lamp);
 
       const sprite = new THREE.Sprite(spriteMat);
       sprite.scale.set(3.2, 3.2, 1);
-      sprite.position.set(x, ty + 6.5, groupInfo.z);
+      sprite.position.set(x, ty + 8.3, groupInfo.z);
       group.add(sprite);
     });
   });
@@ -316,20 +316,24 @@ export function createDressing(scene, terrainHeight) {
   group.add(vineInstanced);
 
 
-  // 8. Canopy accent trees (5 trees)
+  // 8. Canopy accent trees (9 trees)
   const treeLocations = [
     { x: 195, z: 52, tint: 'green' },
     { x: 268, z: 104, tint: 'pink' },
     { x: 262, z: 58, tint: 'gold' },
     { x: -202, z: 68, tint: 'green' },
-    { x: -262, z: 112, tint: 'gold' }
+    { x: -262, z: 112, tint: 'gold' },
+    { x: 640, z: 360, tint: 'gold' },
+    { x: -660, z: 320, tint: 'green' },
+    { x: -40, z: 540, tint: 'green' },
+    { x: -640, z: -420, tint: 'pink' }
   ];
 
-  const trunkGeom = new THREE.CylinderGeometry(0.7, 0.9, 9, 8);
+  const trunkGeom = new THREE.CylinderGeometry(0.9, 1.2, 15, 8);
   treeLocations.forEach(tl => {
     const ty = terrainHeight ? terrainHeight(tl.x, tl.z) : 0;
     const trunk = new THREE.Mesh(trunkGeom, barkMat);
-    trunk.position.set(tl.x, ty + 4.5, tl.z);
+    trunk.position.set(tl.x, ty + 7.5, tl.z);
     trunk.rotation.z = (rnd() - 0.5) * 0.2;
     trunk.castShadow = true; group.add(trunk);
 
@@ -338,11 +342,11 @@ export function createDressing(scene, terrainHeight) {
       map: leafData.map, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.8,
       color: 0x9aa888
     });
-    const canopyPlaneGeom = new THREE.PlaneGeometry(9, 6.5);
-    for (let i = 0; i < 4; i++) {
+    const canopyPlaneGeom = new THREE.PlaneGeometry(11, 8);
+    for (let i = 0; i < 5; i++) {
       const cp = new THREE.Mesh(canopyPlaneGeom, canopyMat);
-      cp.position.set(tl.x, ty + 12 + (i * 0.5), tl.z);
-      cp.rotation.y = (i * Math.PI) / 4;
+      cp.position.set(tl.x, ty + 19 + (i * 0.5), tl.z);
+      cp.rotation.y = (i * Math.PI) / 5;
       cp.rotation.x = 0.2;
       group.add(cp);
     }

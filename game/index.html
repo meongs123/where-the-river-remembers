@@ -7,8 +7,8 @@
 <title>Where the River Remembers — 9 Districts, 36 Landmarks, 36 Contracts, 3 Vehicles</title>
 <style>
 :root{color-scheme:dark;--ink:#32251c;--brass:#d7a65c;--paper:#f2dfb4;--deep:#182c2e}
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#182c2e;font-family:Georgia,"Times New Roman",serif;color:var(--paper)}
-#game{position:fixed;inset:0}#game canvas{display:block;width:100%;height:100%}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#182c2e;font-family:Georgia,"Times New Roman",serif;color:var(--paper);touch-action:none}
+#game{position:fixed;inset:0;touch-action:none}#game canvas{display:block;width:100%;height:100%;touch-action:none}
 #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 5px #121919,0 0 12px #142323}
 #hud-top{position:absolute;top:12px;left:16px;right:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .plate{border:1px solid #d3a75eaa;background:linear-gradient(135deg,#302921dc,#182b2dd9);box-shadow:0 5px 22px #09171788,inset 0 0 0 2px #241f19aa;padding:9px 12px;border-radius:3px}
@@ -43,7 +43,7 @@
 #contract-header{font-size:10px;letter-spacing:.1em;color:#c9a45c;margin-bottom:4px}
 #contract-title{font-weight:bold;font-size:15px;color:#ffe9bb;margin-bottom:4px}
 #contract-copy{font-size:12.5px;color:#d8e6dd;line-height:1.45}
-#controls-bar{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.82);border:1px solid rgba(201,164,92,.7);border-radius:999px;color:#e8f0e4;font:12.5px Georgia,serif;padding:5px 16px;white-space:nowrap;pointer-events:none}
+#controls-bar{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,26,28,.82);border:1px solid rgba(201,164,92,.7);border-radius:999px;color:#e8f0e4;font:clamp(7px,1.6vw,12.5px) Georgia,serif;padding:5px 12px;white-space:nowrap;pointer-events:none}
 #screen-overlay{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(6,18,20,.74)}
 #screen-overlay.open{display:flex}
 #screen-panel{background:#10282b;border:2px solid #c9a45c;border-radius:14px;width:min(960px,94vw);max-height:92vh;overflow:auto;padding:16px 20px;color:#f2ead2;font-family:Georgia,serif}
@@ -57,7 +57,7 @@
 .stat-card{background:rgba(255,233,187,.07);border:1px solid rgba(201,164,92,.45);border-radius:10px;padding:12px;text-align:center}
 .stat-card b{font-size:26px;color:#ffd98a;display:block}
 #bigmap{width:100%;height:auto;border-radius:8px}
-@media (max-width:760px){#content-strip{font-size:10.5px;max-width:50vw}#contract-panel{width:40vw;top:auto;bottom:118px}#controls-bar{display:none}}
+@media (max-width:760px){#content-strip{font-size:10.5px;max-width:50vw}#contract-panel{width:40vw;top:auto;bottom:118px}#controls-bar{bottom:48px;padding:4px 7px;letter-spacing:-.025em}}
 @media(max-width:620px){#hud-top{top:8px;left:8px;right:8px;gap:6px}.plate{padding:7px 8px}#stats{gap:7px;font-size:12px}#task{width:48vw;max-width:48vw;font-size:13px}#task-copy small{font-size:8px}#minimap-wrap{right:8px;top:58px;padding:4px}#minimap{width:120px;height:84px}#hook-line{bottom:18px;font-size:15px}.toast{bottom:140px;font-size:13px}#action-prompt{bottom:76px;font-size:15px;padding:7px 12px 7px 9px;gap:7px}#action-prompt .keycap{min-width:27px;height:27px;font-size:16px}#popup{font-size:12px;top:29%}}
 </style>
 </head>
@@ -80,7 +80,7 @@
     <div id="contract-title"></div>
     <div id="contract-copy"></div>
   </div>
-  <div id="controls-bar">WASD move · E interact / vehicle · SPACE jump · M map · B board · L ledger</div>
+  <div id="controls-bar">Drag camera · Wheel zoom · Touch drag/pinch · WASD move · E interact · SPACE jump · C reset view · M map · B board · L ledger</div>
   <div id="screen-overlay">
     <div id="screen-panel">
       <div id="screen-title"></div>

@@ -1,10 +1,19 @@
-import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, DISTRICTS, ROADS, POIS, MAJOR_LANDMARKS } from './world-data.js';
+import { LANDMARKS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE, DISTRICTS, ROADS, POIS, MAJOR_LANDMARKS, WORLD_BOUNDS, CONTENT_COUNTS } from './world-data.js';
 import { riverZ } from './terrain.js';
 import { createScreens } from './screens.js';
 
 const byId = id => document.getElementById(id);
-const mapX = x => 5 + (x + 760) / 1520 * 186;
-const mapY = z => 5 + (z + 560) / 1120 * 134;
+const MAP_WIDTH = 196, MAP_HEIGHT = 144, MAP_MARGIN = 5;
+const MAP_PLOT_WIDTH = MAP_WIDTH - MAP_MARGIN * 2, MAP_PLOT_HEIGHT = MAP_HEIGHT - MAP_MARGIN * 2;
+const WORLD_WIDTH = WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX;
+const WORLD_HEIGHT = WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ;
+const mapX = x => MAP_MARGIN + (x - WORLD_BOUNDS.minX) / WORLD_WIDTH * MAP_PLOT_WIDTH;
+const mapY = z => MAP_MARGIN + (z - WORLD_BOUNDS.minZ) / WORLD_HEIGHT * MAP_PLOT_HEIGHT;
+const MINIMAP_NAMES = {
+  'lantern-fork': 'Fork', 'ember-market': 'Market', 'paper-harbor': 'Harbor', bellwood: 'Bellwood',
+  'windmill-terraces': 'Windmill', 'glass-heights': 'Heights', 'crystal-quarry': 'Quarry',
+  'frostmere-peak': 'Frostmere', reedmarsh: 'Reedmarsh', 'sunspire-steppe': 'Steppe', 'pearlwater-lagoon': 'Lagoon',
+};
 
 export function createHud() {
   const screens = createScreens();
@@ -41,13 +50,23 @@ export function createHud() {
     ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
   }
   function drawMap(state, now) {
-    ctx.clearRect(0, 0, 196, 144); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, 196, 144);
+    ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT); ctx.fillStyle = '#719c61'; ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
     ctx.fillStyle = '#117c78'; ctx.beginPath();
-    for (let i = 0; i <= 40; i++) { const x = -760 + i * 1520 / 40, z = riverZ(x) - 24; const px = mapX(x), py = mapY(z); if (!i) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
-    for (let i = 40; i >= 0; i--) { const x = -760 + i * 1520 / 40, z = riverZ(x) + 24; ctx.lineTo(mapX(x), mapY(z)); }
+    const riverSteps = 40;
+    for (let i = 0; i <= riverSteps; i++) {
+      const x = WORLD_BOUNDS.minX + i * WORLD_WIDTH / riverSteps, z = riverZ(x) - 24;
+      const px = mapX(x), py = mapY(z); if (!i) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    for (let i = riverSteps; i >= 0; i--) {
+      const x = WORLD_BOUNDS.minX + i * WORLD_WIDTH / riverSteps;
+      ctx.lineTo(mapX(x), mapY(riverZ(x) + 24));
+    }
     ctx.closePath(); ctx.fill();
     ctx.beginPath();
-    for (let i = 0; i <= 42; i++) { const x = -760 + i * 1520 / 42, z = riverZ(x) + 18; if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z)); }
+    for (let i = 0; i <= 42; i++) {
+      const x = WORLD_BOUNDS.minX + i * WORLD_WIDTH / 42, z = riverZ(x) + 18;
+      if (!i) ctx.moveTo(mapX(x), mapY(z)); else ctx.lineTo(mapX(x), mapY(z));
+    }
     ctx.strokeStyle = '#55f1eb'; ctx.lineWidth = 3; ctx.setLineDash([]); ctx.stroke();
     (state.docks || []).forEach(d => {
       const x = mapX(d.x), y = mapY(d.z); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
@@ -60,13 +79,16 @@ export function createHud() {
       ctx.strokeStyle = '#f0444f'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(cx - 9, cy - 9); ctx.lineTo(cx + 9, cy + 9); ctx.moveTo(cx + 9, cy - 9); ctx.lineTo(cx - 9, cy + 9); ctx.stroke();
     }
-    DISTRICTS.forEach(d => {
-      const css = '#' + d.color.toString(16).padStart(6, '0');
-      ctx.beginPath(); ctx.arc(mapX(d.x), mapY(d.z), d.radius * 186 / 1520 + 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = css + '44'; ctx.fill();
-      ctx.strokeStyle = css; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#24301f'; ctx.font = '8px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(d.name, mapX(d.x), mapY(d.z));
+    const districtScale = Math.min(MAP_PLOT_WIDTH / WORLD_WIDTH, MAP_PLOT_HEIGHT / WORLD_HEIGHT);
+    DISTRICTS.forEach((d, i) => {
+      const css = '#' + d.color.toString(16).padStart(6, '0'), x = mapX(d.x), y = mapY(d.z);
+      ctx.beginPath(); ctx.arc(x, y, d.radius * districtScale + 2, 0, Math.PI * 2);
+      ctx.fillStyle = css + '44'; ctx.fill(); ctx.strokeStyle = css; ctx.lineWidth = 1; ctx.stroke();
+      ctx.font = '7.5px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(20,27,17,.82)';
+      const labelY = y + (i % 2 ? 5 : -5);
+      const label = MINIMAP_NAMES[d.id] || d.name;
+      ctx.strokeText(label, x, labelY); ctx.fillStyle = '#fff4d5'; ctx.fillText(label, x, labelY);
     });
     ROADS.forEach(r => route(r.points, '#f3e2b3', [3, 3]));
     POIS.forEach(p => {
@@ -109,7 +131,7 @@ export function createHud() {
     tideLabel.textContent = tide.label;
     const phase = tide.phase, ht = phase === 'flooded' ? "Causeway flooded — take the terrace or the skiff." : phase === 'ebbing' ? "Tide ebbing — the causeway is reopening, mind the water." : phase === 'rising' ? "Tide rising — cross the causeway now, or climb." : "Tide rises soon — low causeway now, or climb before it drowns.";
     if (ht !== lastHook) { if (hookEl) hookEl.textContent = ht; lastHook = ht; }
-    countEl.textContent = `✦ ${state.litCount}/5 · ◆ ${state.contracts?.shards||0}/90 · ▤ ${state.contracts?.contractsDone||0}/36`;
+    countEl.textContent = `✦ ${state.litCount}/5 · ◆ ${state.contracts?.shards||0}/${CONTENT_COUNTS.shards} · ▤ ${state.contracts?.contractsDone||0}/${CONTENT_COUNTS.contracts}`;
     fill.style.width = `${Math.max(0, Math.min(1, tide.level)) * 100}%`;
     if (state.nextIndex >= 0) {
       const p = LANDMARKS[state.nextIndex], dx = p.x - state.player.x, dz = p.z - state.player.z;

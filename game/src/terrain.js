@@ -17,39 +17,72 @@ const routeDistance = (x, z, route) => {
   return d;
 };
 
-// Analytic valley floor: a shallow sinuous river trough, plus biome-specific shapes.
-export function terrainHeight(x, z) {
-  const baseHeight = (x, z) => {
-    const northRise = 21 * smooth(-90, 14, -z);
-    const eastRise = 22 * smooth(125, 410, x);
-    const ridge = 29 * smooth(205, 296, -z) * (0.5 + 0.5 * Math.sin(x * 0.014 + 1.2));
-    const channelDistance = Math.abs(z - riverZ(x));
-    const channel = 5.2 * (1 - smooth(22, 62, channelDistance));
-    const broadHills = 2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011);
-    let h = -channel + broadHills + northRise + eastRise + ridge;
-    const spawnDist = Math.hypot(x, z - 118);
-    return THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist));
-  };
-  let h = baseHeight(x, z);
+// Bumpy hill layer (kept out of plateau/road targets so those stay smooth).
+const bumps = (x, z) => 2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011);
+// Smooth terrain: valley base + all outer shaping (no bumps, no major/road flattening).
+// Plateau and road-flatten targets follow this field, so outer plateaus sit on their
+// mountains instead of carving bowls/walls, and roads climb slopes rather than slots.
+function smoothTerrain(x, z) {
+  const northRise = 21 * smooth(-90, 14, -z);
+  const eastRise = 22 * smooth(125, 410, x);
+  const ridge = 29 * smooth(205, 296, -z) * (0.5 + 0.5 * Math.sin(x * 0.014 + 1.2));
+  const channelDistance = Math.abs(z - riverZ(x));
+  const channel = 5.2 * (1 - smooth(22, 62, channelDistance));
+  let h = -channel + northRise + eastRise + ridge;
+  const spawnDist = Math.hypot(x, z - 118);
+  h = THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist));
   h += 35 * smooth(300, 560, -x) * smooth(220, 420, -z);
   h += 3 * smooth(420, 650, x);
   h = THREE.MathUtils.lerp(h, 1.2, smooth(260, 430, z) * 0.75);
-  h += 4 * (smooth(640, 760, Math.abs(x)) + smooth(450, 560, Math.abs(z)));
-  
+  // stage 8 outer shaping (all zero inside the core valley, |x|<420 & |z|<320)
+  h += 12 * (1 - smooth(40, 340, Math.hypot(x + 820, z + 540))); // frostmere peak: NW snow plateau
+  h += 26 * (1 - smooth(40, 300, Math.hypot(x - 820, z + 380))); // crystal shelf east
+  const steppeF = (1 - smooth(240, 580, Math.hypot(x - 780, z - 430))) * (1 - smooth(380, 700, z)); // rolling dry hills SE
+  h += steppeF * 8 * (0.5 + 0.5 * Math.sin(x * 0.018) * Math.sin(z * 0.014 + 0.6));
+  const lowland = smooth(60, 140, z); // outer south lowlands only; 0 in the valley, ramps from z=60 so the z=0..60 band stays walkable
+  h = THREE.MathUtils.lerp(h, 1.2, lowland * (1 - smooth(300, 580, Math.hypot(x + 90, z - 620))) * 0.6); // reedmarsh: low flat wet
+  h = THREE.MathUtils.lerp(h, 0.5, lowland * (1 - smooth(300, 580, Math.hypot(x + 800, z - 380))) * 0.5); // lagoon: low shore SW
+  const rimE = 26 * smooth(960, 1040, Math.abs(x)), rimS = 26 * smooth(680, 760, Math.abs(z)); // enclosed mountain/forest rim
+  h += Math.max(rimE, rimS);
+  return h;
+}
+export function terrainHeight(x, z) {
+  let h = smoothTerrain(x, z) + bumps(x, z);
   const majors = [
-    {x: 560, z: -260}, {x: -560, z: -380}, {x: -60, z: 430},
+    {x: 820, z: -380}, {x: -820, z: -540}, {x: -90, z: 620},
+    {x: 780, z: 430}, {x: -800, z: 380},
     {x: -118, z: -58}, {x: 128, z: -80}, {x: 2, z: -132}, {x: -235, z: 92}, {x: 225, z: 72}, {x: 0, z: 118}
   ];
   for (const p of majors) {
     const r = Math.hypot(x - p.x, z - p.z);
-    h = THREE.MathUtils.lerp(h, baseHeight(p.x, p.z) + 1.5, 1 - smooth(26, 60, r));
+    h = THREE.MathUtils.lerp(h, smoothTerrain(p.x, p.z) + bumps(p.x, p.z) + 1.5, 1 - smooth(26, 60, r));
   }
   let d = Infinity;
   for (const r of ROADS) d = Math.min(d, routeDistance(x, z, r.points));
-  const baseNoHills = baseHeight(x, z) - (2.2 * Math.sin(x * 0.016 + z * 0.009) + 1.65 * Math.sin(z * 0.023 - x * 0.011));
-  h = THREE.MathUtils.lerp(h, baseNoHills, (1 - smooth(4, 14, d)) * 0.8);
+  // wider, stronger road flattening keeps the long stage-8 roads walkable (no cliff steps)
+  const roadTarget = smoothTerrain(x, z)
+    - THREE.MathUtils.lerp(0, (riverZ(x) - 52) * 0.5, smooth(405, 435, Math.abs(z))); // de-valley the outer road corridors
+  h = THREE.MathUtils.lerp(h, roadTarget, (1 - smooth(4, 16, d)) * 0.9);
   const spawnDist = Math.hypot(x, z - 118);
-  return THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist));
+  if (spawnDist < 118) h = THREE.MathUtils.lerp(h, 3.1, 1 - smooth(0, 118, spawnDist)); // keep spawn behaviour exact
+  // Raise the Lagoon-Frost road's western river crossing into a dry causeway.
+  // Raise-only blend: lifts the wet bed (target 4.5 > waterline 1.6) but leaves
+  // the banks' natural south-north slope intact, so the road climbs it without
+  // cliffs or dips, and the 50u sustained-grade window stays under 0.35.
+  const crossingWeight = (1 - smooth(35, 60, Math.abs(x + 700)))
+    * (1 - smooth(25, 50, Math.abs(z - riverZ(x))));
+  h = h + Math.max(0, 4.5 - h) * crossingWeight;
+  return h;
+}
+// stage 8: shallow water discs (lagoon + steppe oasis + quarry lake), cheap translucent circles.
+export function buildShallowDiscs(scene) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x59c9c0, transparent: true, opacity: 0.5, depthWrite: false });
+  for (const [x, z, s] of [[-800, 380, 46], [-740, 440, 30], [-860, 320, 26], [780, 330, 24], [680, 480, 18], [920, -460, 30]]) {
+    const y = Math.max(0.22, terrainHeight(x, z) + 0.18);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(s, 28).rotateX(-Math.PI / 2), mat);
+    disc.position.set(x, y, z); disc.renderOrder = 1; scene.add(disc);
+  }
+  return mat;
 }
 
 function seeded(seed = 0x51a7e) {
@@ -111,7 +144,7 @@ export function buildTerrain(scene, assets = null) {
     const roadMat = new THREE.MeshStandardMaterial({ color: 0xb98a5a, roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     scene.add(new THREE.Mesh(ribbonGeometry(r.points, 8, 0.12), roadMat));
   }
-  const cols = 300, rows = 220;
+  const cols = 340, rows = 250; // stage 8: max resolution for the expanded bounds (perf)
   const geo = new THREE.PlaneGeometry(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, cols, rows);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, colors = [];
@@ -130,16 +163,21 @@ export function buildTerrain(scene, assets = null) {
     const noise = Math.sin(x * 0.041 + Math.sin(z * 0.027)) * Math.cos(z * 0.036 - x * 0.019);
     const patch = smooth(0.3, 0.6, noise);
     let c = grass.clone().lerp(meadow, 0.28 + patch * 0.42).lerp(warmMeadow, Math.max(0, noise - 0.18) * 0.24).lerp(sage, Math.max(0, -noise) * 0.44).lerp(sand, bank * 0.7).lerp(rock, terrace * 0.82);
-    if (h > 38 || (x < -200 && z < -200)) c.lerp(new THREE.Color(0xeaf4ff), 0.6);
-    else if (x > 430) c.lerp(new THREE.Color(0xc9a06a), 0.5);
-    else if (z > 300) c.lerp(new THREE.Color(0x4a7a4a), 0.4);
+    if (h > 38 || (x < -200 && z < -200)) c.lerp(new THREE.Color(0xeaf4ff), 0.6); // snow NW high
+    if (Math.hypot(x - 820, z + 380) < 280) c.lerp(new THREE.Color(0x8a6a4a), 0.4); // warm quarry rock east
+    else if (z > 300 && x > -400 && x < 300) c.lerp(new THREE.Color(0x2f4a26), 0.5); // deep marsh green south-center
+    else if (x > 520 && z > 240) c.lerp(new THREE.Color(0xd8a35a), 0.4); // steppe amber dry SE
+    else if (Math.hypot(x + 800, z - 380) < 260 && z < 0) c.lerp(new THREE.Color(0xbfd9c8), 0.45); // lagoon pale sand/teal SW
+    else if (x < -380 && z < -240 && h > 25) c.lerp(new THREE.Color(0xddeaff), 0.35); // frost high NW fields
+    if (Math.abs(x) > 960 || Math.abs(z) > 680) c.lerp(new THREE.Color(0x2d4f2d), 0.45); // forest-dark rim
     else if (Math.hypot(x + 118, z + 58) < 180) c.lerp(new THREE.Color(0x2d4f2d), 0.3);
-    const d = Math.min(routeDistance(x, z, LOW_CAUSEWAY_ROUTE), routeDistance(x, z, HIGH_TERRACE_ROUTE));
+      const d = Math.min(routeDistance(x, z, LOW_CAUSEWAY_ROUTE), routeDistance(x, z, HIGH_TERRACE_ROUTE));
     c.lerp(new THREE.Color(0x7a5f45), (1 - smooth(2.6, 7.5, d)) * 0.55);
     c.lerp(new THREE.Color(0xc49a68), (1 - smooth(0.8, 3.2, d)) * 0.5);
     colors.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); pos.needsUpdate = true; geo.computeVertexNormals();
+  buildShallowDiscs(scene);
   // Bright map-tint (values >1 compensate the dark photographic grass map x vertex colors); if the texture loads slowly or fails, terrain still renders light.
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grassMap, color: new THREE.Color(1.55, 1.6, 1.45), roughness: 1, metalness: 0 });
   const ground = new THREE.Mesh(geo, groundMat);
@@ -270,7 +308,7 @@ export function buildWater(scene) {
   addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0x77b0a8, 0.025, 0.045);
   
   const lanePoints = [];
-  for (let x = -260; x <= 160; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
+  for (let x = WORLD_BOUNDS.minX; x <= WORLD_BOUNDS.maxX; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
   const laneGeo = ribbonGeometry(lanePoints, 7, 0);
   const lane = new THREE.Mesh(laneGeo, new THREE.MeshStandardMaterial({ color: 0x41e8ff, emissive: 0x0f6d80, emissiveIntensity: 0.5, roughness: 0.25, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
   lane.renderOrder = 1; scene.add(lane);
@@ -285,8 +323,8 @@ export function buildWater(scene) {
     foam.renderOrder = 1; scene.add(foam); foamMats.push(foamMat);
   }
   const sparkleGeos = [];
-  for (let i = 0; i < 28; i++) {
-    const x = -420 + i * 31, z = riverZ(x) + ((i % 3) - 1) * 7;
+  for (let i = 0; i < 56; i++) {
+    const x = -920 + i * 34, z = riverZ(x) + ((i % 3) - 1) * 7;
     sparkleGeos.push(ribbonGeometry([{ x, z }, { x: x + 7 + (i % 4) * 2, z: riverZ(x + 7) + ((i % 3) - 1) * 7 }], 0.9 + (i % 3) * 0.35, 0.48));
   }
   const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.15, transparent: true, opacity: 0.14, roughness: 0.2, side: THREE.DoubleSide });
@@ -407,13 +445,29 @@ function scatterNature(scene, assets) {
     const fieldExcluded = (x, z) =>
       Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112) ||
       routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26;
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 120; i++) {
       const x = -435 + rand() * 870, z = -285 + rand() * 570;
       if (fieldExcluded(x, z)) continue;
       const y = terrainHeight(x, z) - 0.15;
       if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 3.2, ry: rand() * Math.PI * 2 });
       else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
       else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
+    }
+    // stage 8: outer-field scatter via the same instanced batches (bushes stay <=3.6)
+    const zones = [
+      { x0: -700, x1: -420, z0: -240, z1: -160 }, // north field (frost approach)
+      { x0: 480, x1: 940, z0: 180, z1: 700 }, // steppe hills
+      { x0: -940, x1: -480, z0: 180, z1: 700 }, // lagoon shore
+      { x0: -300, x1: 260, z0: 240, z1: 700 }, // south field toward reedmarsh
+    ];
+    for (let i = 0; i < 45; i++) {
+      const zone = zones[i % zones.length];
+      const x = zone.x0 + rand() * (zone.x1 - zone.x0), z = zone.z0 + rand() * (zone.z1 - zone.z0);
+      if (fieldExcluded(x, z)) continue;
+      const y = terrainHeight(x, z) - 0.15;
+      if (i % 3 === 0) put(rockKeys[(i / 3) % rockKeys.length], { x, y, z, height: 1.6 + rand() * 2.6, ry: rand() * Math.PI * 2 });
+      else if (i % 5 === 2) put('nature/plant_bush', { x, y, z, height: 2.2 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
+      else put('nature/grass_large', { x, y, z, height: 2.0 + rand() * 1.2, ry: rand() * Math.PI * 2, shadow: false, tint: 0x9a6f42 });
     }
     const routes = [LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE];
     for (let i = 0; i < 90; i++) {
@@ -431,8 +485,8 @@ function scatterNature(scene, assets) {
       if (i % 11 === 0) put('nature/plant_bush', { x, y, z, height: 2.4, ry: rand() * Math.PI * 2, shadow: false, tint: 0x8a6a44 });
     }
     for (let i = 0; i < 90; i++) {
-      const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
-      if (z < -295 || z > 295) continue;
+      const x = -960 + rand() * 1920, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
+      if (z < -140 || z > 140) continue; // keep the wide river grass band off the marsh/lagoon lowlands
       put('nature/grass_large', { x, y: terrainHeight(x, z) - 0.15, z, height: 2.6 + rand() * 1.6, ry: rand() * 0.3, tint: 0x9a6f42, shadow: false });
     }
     for (let i = 0; i < 18; i++) {
@@ -441,14 +495,14 @@ function scatterNature(scene, assets) {
       const y = terrainHeight(x, z) - 0.15;
       put(i % 2 === 0 ? 'nature/stump_round' : 'nature/log', { x, y, z, height: i % 2 === 0 ? 2.2 : 1.8, ry: rand() * Math.PI * 2 });
     }
-    console.info('[terrain] model scatter placements:', placed, '/ 394 attempts, instanced in', sceneModelBatches.size, 'draw calls');
+    console.info('[terrain] model scatter placements:', placed, '/ 484 attempts, instanced in', sceneModelBatches.size, 'draw calls');
     flushSceneModelBatches(assets);
     addGrassTufts(scene, rand);
     return;
   }
   const rockGeo = new THREE.DodecahedronGeometry(1, 0), reedMat = material(PALETTE.reed), grassMats = [material(0x1c4d1e), material(0x245c22), material(0x173f1a)];
   for (let i = 0; i < 170; i++) {
-    const x = -435 + rand() * 870, z = -285 + rand() * 570;
+    const x = -700 + rand() * 1400, z = -420 + rand() * 840; // stage 8: wider field, stays off the mountain rims
     if (Math.abs(z - riverZ(x)) < 28 || Math.hypot(x, z - 118) < 32 || (z > -240 && z < 210 && Math.abs(x) < 112)) continue;
     if (routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 26 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 26) continue;
     const y = terrainHeight(x, z), s = 0.45 + rand() * 2.1;
@@ -482,8 +536,8 @@ function scatterNature(scene, assets) {
     if (i % 4 === 0) addScatter(scene, new THREE.SphereGeometry(1, 9, 7), grassMats[(i + 1) % grassMats.length], x - 1.4, y + 0.22, z + 1.1, 2.6, 0.42, 1.9);
   }
   for (let i = 0; i < 150; i++) {
-    const x = -440 + rand() * 880, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
-    if (z < -295 || z > 295) continue;
+    const x = -900 + rand() * 1800, z = riverZ(x) + (rand() < 0.5 ? -1 : 1) * (20 + rand() * 15);
+    if (z < -140 || z > 140) continue; // stage 8: reeds hug the wide river, off the lowlands
     const y = terrainHeight(x, z), n = 3 + Math.floor(rand() * 4);
     for (let k = 0; k < n; k++) {
       const rx = x + (rand() - 0.5) * 5, rz = z + (rand() - 0.5) * 5, h = 1.2 + rand() * 2.5;

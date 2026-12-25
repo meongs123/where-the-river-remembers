@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { SPAWN, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
+import { SPAWN, WORLD_BOUNDS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { riverZ, terrainHeight } from './terrain.js';
 import { cloneCharacter, findClip } from './assets.js';
 
@@ -152,20 +152,26 @@ export function createPlayer(scene, colliders = [], assets = null) {
   const velocity = new THREE.Vector2(), target = new THREE.Vector2();
   let walkPhase = 0, yaw = 0;
   let jumpH = 0, jumpV = 0, grounded = true, floorY = group.position.y;
-  function setPosition(x, z) { group.position.x = clamp(x, -735, 735); group.position.z = clamp(z, -535, 535); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); jumpH = 0; jumpV = 0; grounded = true; floorY = group.position.y; }
+  const cameraDefaults = { yaw: 0, pitch: 22 * Math.PI / 180, dist: 40 };
+  const cameraRig = { yaw: cameraDefaults.yaw, pitch: cameraDefaults.pitch, dist: cameraDefaults.dist, targetYaw: cameraDefaults.yaw, targetPitch: cameraDefaults.pitch, targetDist: cameraDefaults.dist };
+  const minX = WORLD_BOUNDS.minX + 25, maxX = WORLD_BOUNDS.maxX - 25;
+  const minZ = WORLD_BOUNDS.minZ + 25, maxZ = WORLD_BOUNDS.maxZ - 25;
+  function setPosition(x, z) { group.position.x = clamp(x, minX, maxX); group.position.z = clamp(z, minZ, maxZ); group.position.y = floorHeight(group.position.x, group.position.z); velocity.set(0, 0); jumpH = 0; jumpV = 0; grounded = true; floorY = group.position.y; }
   function update(dt, keys, camera, env = {}) {
     const p = group.position, oldX = p.x, oldZ = p.z;
     const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
     const iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
-    const inputLen = Math.hypot(ix, iz), nxInput = inputLen > 1 ? ix / inputLen : ix, nzInput = inputLen > 1 ? iz / inputLen : iz;
+    const inputLen = Math.hypot(ix, iz), inputX = inputLen > 1 ? ix / inputLen : ix, inputZ = inputLen > 1 ? iz / inputLen : iz;
+    const camYaw = env.cam?.yaw ?? cameraRig.yaw, sinCam = Math.sin(camYaw), cosCam = Math.cos(camYaw);
+    const nxInput = inputX * cosCam + inputZ * sinCam, nzInput = -inputX * sinCam + inputZ * cosCam;
     const wet = terrainHeight(p.x, p.z) < 0.4 && routeDistance(p.x, p.z, LOW_CAUSEWAY_ROUTE) > 7 && routeDistance(p.x, p.z, HIGH_TERRACE_ROUTE) > 8 && !(Math.abs(p.x - 55) < 4 && Math.abs(p.z - 52) < 26);
     const inFloodCurrent = Boolean(env.flooded && !env.riding && Math.abs(p.x - 55) >= 5 && p.z >= riverZ(p.x) - 2 && p.z <= riverZ(p.x) + 32);
     const riding = Boolean(env.riding);
-    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 52 : 26) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
+    const speed = riding ? 58 : (keys.ShiftLeft || keys.ShiftRight ? 62 : 30) * (env.boost ? 1.4 : 1) * (wet && !inFloodCurrent ? 0.65 : 1) * (inFloodCurrent ? 0.18 : 1);
     target.set(nxInput * speed, nzInput * speed);
     velocity.lerp(target, 1 - Math.exp(-dt * (inputLen ? 7.5 : 12)));
-    let nx = clamp(p.x + velocity.x * dt, riding ? -260 : -735, riding ? 160 : 735);
-    let nz = clamp(p.z + velocity.y * dt + (inFloodCurrent ? 7 * dt : 0), -535, 535);
+    let nx = clamp(p.x + velocity.x * dt, riding ? -260 : minX, riding ? 160 : maxX);
+    let nz = clamp(p.z + velocity.y * dt + (inFloodCurrent ? 7 * dt : 0), riding ? -535 : minZ, riding ? 535 : maxZ);
     if (riding) {
       const center = riverZ(nx) + 18;
       nz = clamp(nz, center - 6, center + 6);
@@ -195,11 +201,11 @@ export function createPlayer(scene, colliders = [], assets = null) {
     walkPhase += Math.min(distanceMoved * 0.45, dt * 14);
     if (mixer) {
       mixer.update(dt);
-      let desired = riding ? 'idle' : (actualSpeed >= 32 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
+      let desired = riding ? 'idle' : (actualSpeed >= 36 ? 'run' : actualSpeed >= 1.5 ? 'walk' : 'idle');
       if (!grounded && actions.jump) desired = 'jump';
       setAction(desired);
       if (currentActionName === 'jump') actions.jump.setEffectiveTimeScale(1.15);
-      else if (currentActionName === 'walk' || currentActionName === 'run') actions[currentActionName].setEffectiveTimeScale(clamp(actualSpeed / 26, 0.7, 1.9));
+      else if (currentActionName === 'walk' || currentActionName === 'run') actions[currentActionName].setEffectiveTimeScale(clamp(actualSpeed / 30, 0.7, 1.9));
     } else {
       const moving = Math.min(1, actualSpeed / 18), bob = Math.sin(walkPhase * 2) * 0.08 * moving + Math.sin(walkPhase * 0.7) * 0.035;
       sway.position.y = 4.28 + bob; sway.rotation.z = Math.sin(walkPhase) * 0.04 * moving;
@@ -207,9 +213,34 @@ export function createPlayer(scene, colliders = [], assets = null) {
       leftArm.rotation.x = Math.sin(walkPhase + Math.PI) * 0.28 * moving; rightArm.rotation.x = -0.12 + Math.sin(walkPhase) * 0.2 * moving;
 
     }
-    const desired = new THREE.Vector3(p.x, floorY + 15, p.z + 37);
-    camera.position.lerp(desired, 1 - Math.exp(-dt * (riding ? 4.5 : 3.2))); camera.lookAt(p.x, floorY + 6, p.z - 34);
+    if (env.cam) {
+      const rig = env.cam, blend = 1 - Math.exp(-dt * 8);
+      let yawDiff = ((rig.targetYaw - rig.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      rig.yaw += yawDiff * blend;
+      rig.pitch += (rig.targetPitch - rig.pitch) * blend;
+      rig.dist += (rig.targetDist - rig.dist) * blend;
+      cameraRig.yaw = rig.yaw; cameraRig.pitch = rig.pitch; cameraRig.dist = rig.dist;
+    }
+    const rig = env.cam || cameraRig, camTarget = new THREE.Vector3(p.x, floorY + 6, p.z);
+    const horizontal = Math.cos(rig.pitch), sinYaw = Math.sin(rig.yaw), cosYaw = Math.cos(rig.yaw);
+    let effectiveDist = rig.dist, camX, camY, camZ;
+    for (let i = 0; i < 4; i++) {
+      camX = p.x + sinYaw * horizontal * effectiveDist;
+      camY = camTarget.y + Math.sin(rig.pitch) * effectiveDist;
+      camZ = p.z + cosYaw * horizontal * effectiveDist;
+      if (camY >= terrainHeight(camX, camZ) + 3.5) break;
+      effectiveDist *= 0.72;
+    }
+    camY = Math.max(camY, terrainHeight(camX, camZ) + 3.5);
+    camera.position.set(camX, camY, camZ); camera.lookAt(camTarget);
   }
   function reset(x, z) { setPosition(x, z); yaw = 0; walkPhase = 0; group.rotation.y = 0; sway.position.y = 4.28; sway.rotation.z = 0; legs.forEach(leg => { leg.rotation.x = 0; }); leftArm.rotation.x = 0; rightArm.rotation.x = -0.12; if (mixer) setAction('idle'); }
-  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, snapCamera(camera) { camera.position.set(group.position.x, group.position.y + 15, group.position.z + 37); camera.lookAt(group.position.x, group.position.y + 6, group.position.z - 34); } };
+  function resetCamera(camera, rig = cameraRig) {
+    rig.yaw = rig.targetYaw = cameraDefaults.yaw; rig.pitch = rig.targetPitch = cameraDefaults.pitch; rig.dist = rig.targetDist = cameraDefaults.dist;
+    const p = group.position, h = Math.cos(rig.pitch), target = new THREE.Vector3(p.x, p.y + 6, p.z);
+    let x = p.x + Math.sin(rig.yaw) * h * rig.dist, y = target.y + Math.sin(rig.pitch) * rig.dist, z = p.z + Math.cos(rig.yaw) * h * rig.dist;
+    for (let i = 0, d = rig.dist; i < 4; i++) { y = target.y + Math.sin(rig.pitch) * d; x = p.x + Math.sin(rig.yaw) * h * d; z = p.z + Math.cos(rig.yaw) * h * d; if (y >= terrainHeight(x, z) + 3.5) break; d *= 0.72; }
+    y = Math.max(y, terrainHeight(x, z) + 3.5); camera.position.set(x, y, z); camera.lookAt(target);
+  }
+  return { group, get position() { return group.position; }, get yaw() { return yaw; }, get grounded() { return grounded; }, get jumpH() { return jumpH; }, get currentAction() { return currentActionName; }, hasModel: Boolean(character), update, setPosition, reset, cameraRig, resetCamera };
 }
