@@ -240,9 +240,11 @@ function flushSceneModelBatches(assets) {
 }
 
 export function buildWater(scene) {
+  // channel tessellation: 180 segments over 2080u span = 11.6u spacing (Gerstner crests invisible);
+  // 694 segments = 3.0u spacing so per-vertex displacement reads as a surface
   const points = [];
-  for (let i = 0; i <= 180; i++) {
-    const x = WORLD_BOUNDS.minX + (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * i / 180;
+  for (let i = 0; i <= 694; i++) {
+    const x = WORLD_BOUNDS.minX + (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * i / 694;
     points.push({ x, z: riverZ(x) });
   }
   const offsets = [-24, -16, -8, 0, 8, 16, 24];
@@ -271,25 +273,10 @@ export function buildWater(scene) {
   geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alphas, 1));
   geo.setIndex(indices); geo.computeVertexNormals();
 
-  const mat = new THREE.MeshStandardMaterial({ color: 0x107eaa, roughness: 0.58, metalness: 0, emissive: 0x0e7fa8, emissiveIntensity: 0.26, transparent: true, opacity: 0.96, side: THREE.DoubleSide }); // saturated blue-teal; matte body (0.58) + same-family emissive so the canal stays blue instead of blowing out white under the raised sun
-  const uFlood = { value: 0 };
-  mat.customProgramCacheKey = () => 'water';
-  mat.onBeforeCompile = shader => {
-    shader.uniforms.uFlood = uFlood;
-    shader.vertexShader = 'attribute float aAlpha;\nvarying float vWaterAlpha;\nvarying float vWaterFres;\nvarying vec2 vWaterUv;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\n vWaterAlpha = aAlpha;');
-    shader.vertexShader = shader.vertexShader.replace(
-      'vViewPosition = - mvPosition.xyz;',
-      `vViewPosition = - mvPosition.xyz;
-	vWaterFres = pow(1.0 - saturate(dot(normalize(vNormal), normalize(-vViewPosition))), 4.0);
-	vWaterUv = uv;`);
-    shader.fragmentShader = 'uniform float uFlood;\nvarying float vWaterAlpha;\nvarying float vWaterFres;\nvarying vec2 vWaterUv;\n' + shader.fragmentShader.replace(
-      '#include <color_fragment>', `#include <color_fragment>
-	// flood tint: keep the saturated blue (blue channel > 1 counters ACES desaturation) instead of greying out
-	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.72, 1.15), uFlood);
-	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.06 * mix(1.0, 0.45, uFlood);
-	diffuseColor.a *= mix(0.9, 1.0, vWaterAlpha) * smoothstep(0.0, 0.22, vWaterUv.y) * smoothstep(1.0, 0.78, vWaterUv.y);`);
-  };
+  // Gerstner displacement shader: aAlpha keeps stage14 center alpha (effective 0.96 at channel bed,
+  // >= 0.85 floor), EDGE_FADE softens the bank edges via uv.y just like the old smoothstep pair
+  const mat = makeWaterShaderMaterial({ opacity: 0.96, useAlphaAttr: true, edgeFade: true });
+  const uFlood = { value: 0 }; // placeholder: updateWater still assigns uFlood.value, now a no-op for the base mesh
   const water = new THREE.Mesh(geo, mat); water.receiveShadow = true; scene.add(water);
   
   const layers = [];
@@ -306,8 +293,9 @@ export function buildWater(scene) {
     mesh.position.y = y; mesh.renderOrder = 2; water.add(mesh);
     layers.push({ tex, m, base: new THREE.Color(color) });
   };
-  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0xcdeef0, 0.16, 0.02);
-  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0xb8dde8, 0.12, 0.045);
+  // half-opacity streaks: Gerstner crests + ripple grad now carry most of the motion
+  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0xcdeef0, 0.08, 0.02);
+  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0xb8dde8, 0.06, 0.045);
   
   const lanePoints = [];
   for (let x = WORLD_BOUNDS.minX; x <= WORLD_BOUNDS.maxX; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
@@ -740,4 +728,117 @@ function addGrassTufts(scene, rand, extraSlots = []) {
     scene.add(mesh); placed += list.length;
   });
   console.info('[terrain] instanced grass tufts:', placed, 'blades in 3 draw calls');
+}
+
+// ---------------------------------------------------------------- water shader factory
+// Animated water: 3 Gerstner waves (vertex displacement + analytic normals),
+// procedural ripple normal perturbation, Schlick fresnel, clamped Blinn specular, crest SSS, fog.
+
+// Wave table: wavelength (world units), steepness Q (= a*k), varied travel direction.
+// Speed = sqrt(9.8 * k) * 0.55. Vertical amplitude a_i = steepness/k, whole set rescaled
+// so the maximum constructive crest sum is <= 0.14 world units.
+const GERSTNER_WAVES = [[14, 0.16, 1, 0], [7, 0.13, 0.4, 1], [3.5, 0.10, 1, -0.5]].map(([wl, Q, dx, dz]) => {
+  const len = Math.hypot(dx, dz), k = 2 * Math.PI / wl, a = Q / k;
+  return { k, a, dx: dx / len, dz: dz / len, omega: Math.sqrt(9.8 * k) * 0.55 };
+});
+const WATER_MAX_CREST = 0.14;
+const WATER_CREST_SCALE = WATER_MAX_CREST / GERSTNER_WAVES.reduce((s, w) => s + w.a, 0);
+const WATER_CREST_SUM = WATER_MAX_CREST; // after scaling, max constructive height
+
+// Shared uniform registry: every material created by makeWaterShaderMaterial registers its
+// uniforms here so a single time update drives all water shader meshes.
+export const waterShaderUniforms = [];
+export function updateWaterShaderTime(t) {
+  for (const u of waterShaderUniforms) u.uTime.value = t;
+}
+
+export function makeWaterShaderMaterial(opts = {}) {
+  const W = GERSTNER_WAVES.map(w => ({ ...w, a: w.a * WATER_CREST_SCALE }));
+  const waveDef = (i, suffix) =>
+    `const float ${suffix}_Q = ${W[i].a.toFixed(5)};\n` +
+    `const float ${suffix}_K = ${W[i].k.toFixed(5)};\n` +
+    `const float ${suffix}_W = ${W[i].omega.toFixed(5)};\n` +
+    `const vec2 ${suffix}_D = vec2(${W[i].dx.toFixed(4)}, ${W[i].dz.toFixed(4)});`;
+
+  const gsum = `\tfloat sx = 0.0, sz = 0.0, cx = 0.0, cz = 0.0, height = 0.0;\n` + [1, 2, 3].map(i =>
+    `\t{ float th${i} = GW${i}_K * (GW${i}_D.x * pos.x + GW${i}_D.y * pos.z) + GW${i}_W * uTime;\n` +
+    `\t\tfloat ca = cos(th${i}), sa = sin(th${i});\n` +
+    `\t\tpos.x += GW${i}_Q * GW${i}_D.x * ca;\n` +
+    `\t\tpos.z += GW${i}_Q * GW${i}_D.y * ca;\n` +
+    `\t\theight += GW${i}_Q * sa;\n` +
+    `\t\tsx += GW${i}_Q * GW${i}_K * GW${i}_D.x * sa;\n` +
+    `\t\tsz += GW${i}_Q * GW${i}_K * GW${i}_D.y * sa;\n` +
+    `\t\tcx += GW${i}_Q * GW${i}_K * GW${i}_D.x * ca;\n` +
+    `\t\tcz += GW${i}_Q * GW${i}_K * GW${i}_D.y * ca;\n\t}\n`).join('');
+  const vertexShader = `#ifdef USE_ALPHA_ATTR\nattribute float aAlpha;\n#endif\n` +
+    `varying vec3 vWorldPos;\nvarying vec3 vNormalW;\nvarying float vCrest;\nvarying vec2 vWaterUv;\n` +
+    `#ifdef USE_ALPHA_ATTR\nvarying float vAlpha;\n#endif\n` +
+    `#include <fog_pars_vertex>\nuniform float uTime;\n` +
+    [1, 2, 3].map(i => waveDef(i - 1, 'GW' + i)).join('\n') + `\n` +
+    `const float WATER_MAX_CREST = ${WATER_CREST_SUM.toFixed(4)};\n` +
+    `void main() {\n` +
+    `\tvec3 pos = position;\n` + gsum +
+    `\t// analytic surface normal from displacement derivatives (upward on a flat patch)\n` +
+    `\tvec3 dxdP = vec3(1.0 - sx, cx, -sx);\n\tvec3 dzdP = vec3(-sz, cz, 1.0 - sz);\n` +
+
+    `\tvec3 gNormal = normalize(cross(dzdP, dxdP));\n` +
+    `\tvNormalW = normalize((modelMatrix * vec4(gNormal, 0.0)).xyz);\n` +
+    `\tvWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;\n` +
+    `\tvCrest = clamp(height / WATER_MAX_CREST * 0.5 + 0.5, 0.0, 1.0);\n` +
+    `\tvWaterUv = uv;\n` +
+    `#ifdef USE_ALPHA_ATTR\n\tvAlpha = aAlpha;\n#endif\n` +
+    `\tvec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);\n` +
+    `\t#include <fog_vertex>\n` +
+    `\tgl_Position = projectionMatrix * mvPosition;\n}\n`;
+
+  const fragmentShader = `#include <fog_pars_fragment>\n` +
+    `uniform vec3 uDeepColor;\nuniform vec3 uShallowColor;\nuniform vec3 uSunColor;\nuniform vec3 uSunDir;\n` +
+    `uniform float uTime;\nuniform float uOpacity;\n` +
+    `varying vec3 vWorldPos;\nvarying vec3 vNormalW;\nvarying float vCrest;\nvarying vec2 vWaterUv;\n` +
+    `#ifdef USE_ALPHA_ATTR\nvarying float vAlpha;\n#endif\n` +
+    `float hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123); }\n` +
+    `// two-layer sin-hash gradient noise: scale 0.35 scrolling +, scale 0.9 scrolling -\n` +
+    `vec2 rippleGrad(vec2 p) {\n` +
+    `\tvec2 g1 = p * 0.35 + vec2(uTime * 0.20, uTime * 0.06);\n` +
+    `\tvec2 g2 = p * 0.90 - vec2(uTime * 0.14, uTime * 0.22);\n` +
+    `\tvec2 grad = vec2(cos(g1.x) * sin(g1.y), sin(g1.x) * cos(g1.y)) * 0.21;\n` +
+    `\tgrad += vec2(cos(g2.x) * sin(g2.y), sin(g2.x) * cos(g2.y)) * 0.09;\n` +
+    `\tfloat cell = hash21(floor(p * 0.5)); // break the tiling\n` +
+    `\treturn grad * (0.75 + 0.5 * cell);\n}\n` +
+    `void main() {\n` +
+    `\tvec3 V = normalize(cameraPosition - vWorldPos);\n` +
+    `\tvec3 N = normalize(vNormalW + vec3(rippleGrad(vWorldPos.xz).x, 0.0, rippleGrad(vWorldPos.xz).y));\n` +
+    `\tfloat fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0); // Schlick\n` +
+    `\tvec3 col = mix(uDeepColor, uShallowColor, fres * 0.9);\n` +
+    `\tvec3 L = normalize(uSunDir);\n` +
+    `\tfloat spec = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 220.0);\n` +
+    `\tcol += min(uSunColor * spec * 1.5, vec3(0.55)); // clamped warm-white glint, never a white-out\n` +
+    `\tcol += vec3(0.1216, 0.8392, 0.7216) * (vCrest * vCrest) * clamp(dot(-V, L), 0.0, 1.0) * 0.35; // crest SSS\n` +
+    `\tfloat alpha = uOpacity;\n` +
+    `\t#ifdef USE_ALPHA_ATTR\n\t\talpha *= mix(0.55, 1.0, vAlpha);\n` +
+    `\t\t#ifdef EDGE_FADE\n\t\t\talpha *= smoothstep(0.0, 0.18, vWaterUv.y) * smoothstep(1.0, 0.82, vWaterUv.y);\n\t\t#endif\n` +
+    `\t#endif\n` +
+    `\tgl_FragColor = vec4(col, alpha);\n` +
+    `\t#include <fog_fragment>\n}\n`;
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uOpacity: { value: opts.opacity ?? 0.9 },
+    uDeepColor: { value: new THREE.Color(0x075e94) },
+    uShallowColor: { value: new THREE.Color(0x2fb3c9) },
+    uSunColor: { value: new THREE.Color(0xffbd82) },
+    uSunDir: { value: new THREE.Vector3(-52, 130, -205).normalize() },
+    ...THREE.UniformsLib.fog,
+  };
+
+  const defines = {};
+  if (opts.useAlphaAttr) { defines.USE_ALPHA_ATTR = 1; defines.EDGE_FADE = 1; }
+
+  const material = new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, uniforms, defines,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
+  });
+  material.color = new THREE.Color(); // ShaderMaterial lacks .color; main.js animates water.material.color
+  waterShaderUniforms.push(uniforms);
+  return material;
 }

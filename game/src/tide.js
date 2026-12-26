@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { LOW_CAUSEWAY_ROUTE } from './world-data.js';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, makeWaterShaderMaterial, updateWaterShaderTime } from './terrain.js';
 
 const CYCLE = 60;
 const clamp01 = value => Math.max(0, Math.min(1, value));
@@ -31,6 +31,62 @@ function buildRibbon(route, width, yLift, uvRepeat = 1) {
     if (i < route.length - 1) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return { geo, baseYs };
+}
+
+// Dense ribbon for the inner water body: route resampled to ~2u spacing so the
+// Gerstner displacement in the water shader has enough vertices to undulate,
+// with across+1 vertices per row (uv v across the band, u along it).
+// Same terrain-following base Y as buildRibbon, one baseY per vertex.
+function buildRibbonDense(route, width, yLift, across = 7, step = 2) {
+  const pts = [route[0]], alongs = [0];
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = route[i], b = route[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    let d = step;
+    while (d < segLen) {
+      const t = d / segLen;
+      pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+      alongs.push(alongs[alongs.length - 1] + step);
+      d += step;
+    }
+    pts.push(b);
+    alongs.push(alongs[alongs.length - 1] + segLen);
+  }
+  const per = across + 1;
+  const positions = new Float32Array(pts.length * per * 6);
+  const uvs = new Float32Array(pts.length * per * 4);
+  const baseYs = new Float32Array(pts.length * per);
+  const indices = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const next = pts[i + 1] || p;
+    const prev = pts[i - 1] || p;
+    const tx = next.x - prev.x, tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    const nx = -tz / len, nz = tx / len; // unit left normal
+    const along = alongs[i];
+    for (let j = 0; j < per; j++) {
+      const off = (j / across - 0.5) * width;
+      const x = p.x + nx * off, z = p.z + nz * off;
+      const y = terrainHeight(x, z) + yLift;
+      const k = i * per + j;
+      positions.set([x, y, z], k * 6);
+      uvs.set([along / 10, j / across], k * 4);
+      baseYs[k] = y;
+    }
+    if (i < pts.length - 1) {
+      for (let j = 0; j < across; j++) {
+        const a = i * per + j, b = a + 1, c = a + per, d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -88,14 +144,8 @@ export function createTide(scene) {
     side: THREE.DoubleSide,
     fog: true,
   });
-  const innerMat = new THREE.MeshBasicMaterial({
-    color: 0x0a7cb8, // saturated azure, slightly brighter than the old lit version (unlit)
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    fog: true,
-  });
+  // Inner body uses the Gerstner-displaced water shader; opacity driven per-frame.
+  const innerMat = makeWaterShaderMaterial({ opacity: 0 });
   const streakTex = makeStreakTexture();
   streakTex.repeat.set(10, 1); // 10 tiles along the ~220u route: one dash field per route segment
   const streakMat = new THREE.MeshBasicMaterial({
@@ -112,7 +162,7 @@ export function createTide(scene) {
   const outerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 11, 0.32);
   const outer = new THREE.Mesh(outerGeo.geo, outerMat);
   outer.renderOrder = 1;
-  const innerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 9.5, 0.38);
+  const innerGeo = buildRibbonDense(LOW_CAUSEWAY_ROUTE, 9.5, 0.38);
   const inner = new THREE.Mesh(innerGeo.geo, innerMat);
   inner.renderOrder = 1;
   const streakGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 8.5, 0.40, 10);
@@ -123,6 +173,7 @@ export function createTide(scene) {
   scene.add(foam);
 
   function update(elapsed) {
+    updateWaterShaderTime(elapsed); // one shared clock for all water shader meshes
     const cycleTime = ((elapsed % CYCLE) + CYCLE) % CYCLE;
     let level = 0, phase = 'low';
     if (cycleTime >= 10 && cycleTime < 18) {
@@ -144,8 +195,8 @@ export function createTide(scene) {
       state.label = `TIDE FLOODS IN ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
     outerMat.opacity = level * 0.35;   // foam edge only, never dominates the road
-    innerMat.opacity = level * 0.96;   // saturated water body at full flood
-    streakMat.opacity = level * 0.35;  // subtle ripple streaks on top of the body
+    innerMat.uniforms.uOpacity.value = level * 0.97; // water body opacity in shader
+    streakMat.opacity = level * 0.22;  // subtle ripple streaks on top of the body
     // Terrain-following base offsets stay put; the ribbons only rise level*RISE above their base.
     const rise = level * RISE;
     const outerArr = outer.geometry.attributes.position.array;
