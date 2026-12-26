@@ -37,7 +37,7 @@ const stableCollars = [];
 
 function add(parent, geo, mat, pos, scale, cast = false) {
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(...pos); mesh.scale.set(...scale); mesh.castShadow = false; mesh.receiveShadow = true;
+  mesh.position.set(...pos); mesh.scale.set(...scale); mesh.castShadow = cast; mesh.receiveShadow = true;
   parent.add(mesh); return mesh;
 }
 function makeHorse(index) {
@@ -53,12 +53,12 @@ function makeHorse(index) {
   neckMesh.rotation.x = -0.46;
   add(neck, sphereGeo, coat, [0, 2.33, -1.43], [0.79, 0.88, 0.85], true);
   add(neck, sphereGeo, coat, [0, 2.1, -2.07], [0.6, 0.46, 0.72], true);
-  add(neck, sphereGeo, leatherMat, [0, 2.03, -2.53], [0.47, 0.34, 0.47]);
+  add(neck, sphereGeo, leatherMat, [0, 2.03, -2.53], [0.47, 0.34, 0.47], true);
   add(neck, sphereGeo, leatherMat, [-0.36, 2.34, -2.04], [0.07, 0.065, 0.06]);
   add(neck, sphereGeo, leatherMat, [0.36, 2.34, -2.04], [0.07, 0.065, 0.06]);
   // Ears, forelock, mane ridge and narrow blaze.
   for (const x of [-0.43, 0.43]) {
-    const ear = add(neck, coneGeo, coat, [x, 3.8, -1.48], [0.25, 1.2, 0.22]); ear.rotation.z = x < 0 ? 0.14 : -0.14; ears.push(ear);
+    const ear = add(neck, coneGeo, coat, [x, 3.8, -1.48], [0.25, 1.2, 0.22], true); ear.rotation.z = x < 0 ? 0.14 : -0.14; ears.push(ear);
   }
   add(neck, sphereGeo, maneMat, [0, 2.75, -1.05], [0.54, 0.37, 0.52]);
   for (let i = 0; i < 7; i++) {
@@ -83,7 +83,7 @@ function makeHorse(index) {
   // Tail built from a few smooth tapered segments and animated at the root.
   const tail = new THREE.Group(); tail.position.set(0, 5.3, 3.0); group.add(tail);
   for (let i = 0; i < 4; i++) {
-    const seg = add(tail, cylGeo, maneMat, [0, -0.42 - i * 0.42, 0.28 + i * 0.22], [0.34 - i * 0.045, 1.1, 0.38 - i * 0.035]); seg.rotation.x = -0.46;
+    const seg = add(tail, cylGeo, maneMat, [0, -0.42 - i * 0.42, 0.28 + i * 0.22], [0.34 - i * 0.045, 1.1, 0.38 - i * 0.035], true); seg.rotation.x = -0.46;
   }
   // Layered saddle blanket, seat, girths, stirrups and reins.
   add(group, sphereGeo, saddleMats[index], [0, 6.92, 0.1], [1.55, 0.34, 1.48]);

@@ -77,7 +77,7 @@ export function terrainHeight(x, z) {
 }
 // stage 8: shallow water discs (lagoon + steppe oasis + quarry lake), cheap translucent circles.
 export function buildShallowDiscs(scene) {
-  const mat = new THREE.MeshBasicMaterial({ color: 0x59c9c0, transparent: true, opacity: 0.5, depthWrite: false });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x19a6cf, transparent: true, opacity: 0.62, depthWrite: false }); // saturated blue-teal, matches the river water family
   for (const [x, z, s] of [[-800, 380, 46], [-740, 440, 30], [-860, 320, 26], [780, 330, 24], [680, 480, 18], [920, -460, 30]]) {
     const y = Math.max(0.22, terrainHeight(x, z) + 0.18);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(s, 28).rotateX(-Math.PI / 2), mat);
@@ -255,7 +255,7 @@ export function buildWater(scene) {
       const x = p.x + nx * offset, z = p.z + nz * offset;
       const h = terrainHeight(x, z);
       verts.push(x, 0.42, z); uvs.push(i / (points.length - 1), offset / 48 + 0.5);
-      const a = clamp((1.6 - h) / 1.8, 0, 1);
+      const a = clamp((2.6 - h) / 1.7, 0, 1);
       alphas.push(a * a * (3 - 2 * a));
     }
   }
@@ -271,7 +271,7 @@ export function buildWater(scene) {
   geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alphas, 1));
   geo.setIndex(indices); geo.computeVertexNormals();
 
-  const mat = new THREE.MeshStandardMaterial({ color: 0x30a69f, roughness: 0.42, metalness: 0, transparent: true, opacity: 0.96, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x107eaa, roughness: 0.58, metalness: 0, emissive: 0x0e7fa8, emissiveIntensity: 0.26, transparent: true, opacity: 0.96, side: THREE.DoubleSide }); // saturated blue-teal; matte body (0.58) + same-family emissive so the canal stays blue instead of blowing out white under the raised sun
   const uFlood = { value: 0 };
   mat.customProgramCacheKey = () => 'water';
   mat.onBeforeCompile = shader => {
@@ -285,9 +285,10 @@ export function buildWater(scene) {
 	vWaterUv = uv;`);
     shader.fragmentShader = 'uniform float uFlood;\nvarying float vWaterAlpha;\nvarying float vWaterFres;\nvarying vec2 vWaterUv;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.45, 0.78, 0.76), uFlood);
-	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.05 * mix(1.0, 0.45, uFlood);
-	diffuseColor.a *= vWaterAlpha * smoothstep(0.0, 0.22, vWaterUv.y) * smoothstep(1.0, 0.78, vWaterUv.y);`);
+	// flood tint: keep the saturated blue (blue channel > 1 counters ACES desaturation) instead of greying out
+	diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.72, 1.15), uFlood);
+	diffuseColor.rgb += vec3(0.95, 0.80, 0.62) * vWaterFres * 0.06 * mix(1.0, 0.45, uFlood);
+	diffuseColor.a *= mix(0.9, 1.0, vWaterAlpha) * smoothstep(0.0, 0.22, vWaterUv.y) * smoothstep(1.0, 0.78, vWaterUv.y);`);
   };
   const water = new THREE.Mesh(geo, mat); water.receiveShadow = true; scene.add(water);
   
@@ -299,14 +300,14 @@ export function buildWater(scene) {
     m.customProgramCacheKey = () => 'water-streak-' + color;
     m.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute float aAlpha;\nvarying float vWaterAlpha;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterAlpha = aAlpha;');
-      shader.fragmentShader = 'varying float vWaterAlpha;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= vWaterAlpha;');
+      shader.fragmentShader = 'varying float vWaterAlpha;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= mix(0.9, 1.0, vWaterAlpha);');
     };
     const mesh = new THREE.Mesh(geo.clone(), m);
     mesh.position.y = y; mesh.renderOrder = 2; water.add(mesh);
     layers.push({ tex, m, base: new THREE.Color(color) });
   };
-  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0x88c4b8, 0.03, 0.02);
-  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0x77b0a8, 0.025, 0.045);
+  addStreakLayer(g => drawStreaks(g, 0x9e5, 26, 0.5), 18, 0xcdeef0, 0.16, 0.02);
+  addStreakLayer(g => drawStreaks(g, 0x51c, 52, 0.35), 44, 0xb8dde8, 0.12, 0.045);
   
   const lanePoints = [];
   for (let x = WORLD_BOUNDS.minX; x <= WORLD_BOUNDS.maxX; x += 20) lanePoints.push({ x, z: riverZ(x) + 18 });
@@ -319,7 +320,7 @@ export function buildWater(scene) {
   const foamMats = [];
   for (const edge of [-1, 1]) {
     const bankPoints = points.map(p => ({ x: p.x, z: p.z + edge * 17 }));
-    const foamMat = new THREE.MeshStandardMaterial({ color: 0xf0ede4, alphaMap: texFoam, roughness: 0.82, transparent: true, opacity: 0.20, side: THREE.DoubleSide });
+    const foamMat = new THREE.MeshStandardMaterial({ color: 0xf0ede4, alphaMap: texFoam, roughness: 0.82, transparent: true, opacity: 0.34, side: THREE.DoubleSide });
     const foam = new THREE.Mesh(ribbonGeometry(bankPoints, 2.2, 0.22), foamMat);
     foam.renderOrder = 1; scene.add(foam); foamMats.push(foamMat);
   }
@@ -328,7 +329,7 @@ export function buildWater(scene) {
     const x = -920 + i * 34, z = riverZ(x) + ((i % 3) - 1) * 7;
     sparkleGeos.push(ribbonGeometry([{ x, z }, { x: x + 7 + (i % 4) * 2, z: riverZ(x + 7) + ((i % 3) - 1) * 7 }], 0.9 + (i % 3) * 0.35, 0.48));
   }
-  const sparkle = new THREE.MeshStandardMaterial({ color: 0x76d5c4, emissive: 0x176d68, emissiveIntensity: 0.15, transparent: true, opacity: 0.14, roughness: 0.2, side: THREE.DoubleSide });
+  const sparkle = new THREE.MeshStandardMaterial({ color: 0xa5e8f5, emissive: 0x35c8e8, emissiveIntensity: 0.45, transparent: true, opacity: 0.30, roughness: 0.2, side: THREE.DoubleSide });
   scene.add(new THREE.Mesh(mergeGeometries(sparkleGeos), sparkle));
   waterAnim = { uFlood, layers, texFoam, foamMats };
   return water;
@@ -343,7 +344,7 @@ export function updateWater(t, flood = 0) {
   layers[1].tex.offset.x = ((-t * 0.0115) % 1 + 1) % 1;         // fine streaks counter-drift
   texFoam.offset.x = (t * 0.014) % 1;                            // foam flows along the banks
   for (const layer of layers) layer.m.color.copy(layer.base).multiplyScalar(1 - 0.3 * flood);
-  foamMats.forEach((m, i) => { m.opacity = 0.17 + 0.06 * Math.sin(t * 1.35 + i * 1.9); });
+  foamMats.forEach((m, i) => { m.opacity = 0.34 + 0.06 * Math.sin(t * 1.35 + i * 1.9); });
 }
 
 function lanternPost(scene, x, z, scale = 1, assets = null) {

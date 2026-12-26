@@ -84,6 +84,7 @@ export function createDressing(scene, terrainHeight) {
   const archGeom = new THREE.TorusGeometry(8, 1.1, 10, 24, Math.PI);
   const archMesh = new THREE.Mesh(archGeom, marbleMat);
   archMesh.position.set(225, gwTerrainY + 15, gwZ);
+  archMesh.castShadow = true;
   group.add(archMesh);
 
   // Keystone
@@ -187,6 +188,7 @@ export function createDressing(scene, terrainHeight) {
     roof.position.set(kp.x, ky + 8.5, kp.z);
     roof.rotation.y = Math.PI / 4;
     roof.scale.set(1, 0.6, 0.2);
+    roof.castShadow = true;
     group.add(roof);
   });
 
@@ -219,6 +221,7 @@ export function createDressing(scene, terrainHeight) {
       const ty = terrainHeight ? terrainHeight(x, groupInfo.z) : 0;
       const post = new THREE.Mesh(postGeom, brassMat);
       post.position.set(x, ty, groupInfo.z);
+      post.castShadow = true;
       group.add(post);
 
       const lamp = new THREE.Mesh(lanternLampGeom, crystalAmberMat);
@@ -420,6 +423,7 @@ export function createDressing(scene, terrainHeight) {
       cp.position.set(tl.x, ty + 19 + (i * 0.5), tl.z);
       cp.rotation.y = (i * Math.PI) / 5;
       cp.rotation.x = 0.2;
+      cp.castShadow = true; // alphaTest leaf planes: shadow pass honors alphaTest, so the canopy falls as dappled shadow
       group.add(cp);
     }
   });

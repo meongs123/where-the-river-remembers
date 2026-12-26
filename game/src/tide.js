@@ -10,8 +10,9 @@ const smoothstep = value => value * value * (3 - 2 * value);
 // Each vertex sits at terrainHeight(x,z) + yLift, so the water drapes over hills,
 // ridges and causeway terrain instead of floating under the surface. Returns the
 // geometry plus the per-vertex base Y values so update() can add a small tide rise.
-function buildRibbon(route, width, yLift) {
+function buildRibbon(route, width, yLift, uvRepeat = 1) {
   const positions = new Float32Array(route.length * 6);
+  const uvs = new Float32Array(route.length * 4);
   const baseYs = new Float32Array(route.length * 2);
   const indices = [];
   for (let i = 0; i < route.length; i++) {
@@ -25,6 +26,7 @@ function buildRibbon(route, width, yLift) {
     const yA = terrainHeight(p.x + nx, p.z + nz) + yLift;
     const yB = terrainHeight(p.x - nx, p.z - nz) + yLift;
     positions.set([p.x + nx, yA, p.z + nz, p.x - nx, yB, p.z - nz], i * 6);
+    uvs.set([i / (route.length - 1) * uvRepeat, 0, i / (route.length - 1) * uvRepeat, 1], i * 4);
     baseYs.set([yA, yB], i * 2);
     if (i < route.length - 1) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
@@ -33,9 +35,32 @@ function buildRibbon(route, width, yLift) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return { geo, baseYs };
+}
+
+// Procedural ripple-streak alpha map (self-contained canvas, no external files).
+// Black = transparent (alphaMap reads the green channel); thin white-cyan dashes
+// read as sun-lit ripple streaks drifting down the flood channel.
+function makeStreakTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
+  let s = 0x51a7e;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  g.fillStyle = '#d8f2fa';
+  for (let i = 0; i < 22; i++) {
+    const x = rnd() * 128, y = rnd() * 128, len = 10 + rnd() * 44, th = 1 + rnd() * 1.5;
+    g.globalAlpha = 0.4 + rnd() * 0.6;
+    for (const xx of [x, x - 128, x + 128]) { g.fillRect(xx - len, y, len, th); g.fillRect(xx, y, len, th); } // x-wrap so scrolling tiles seamlessly
+  }
+  g.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
 }
 
 export function createTide(scene) {
@@ -43,36 +68,57 @@ export function createTide(scene) {
 
   const RISE = 0.25;      // ribbon rises slightly with tide level, above the terrain-following base
 
-  // Flood ribbon: outer ring reads as white foam, the wide inner band is the vivid
-  // teal-blue water body so the center of the road dominates over the stones.
+  // Flood ribbon: the saturated blue-teal inner band IS the water body (dominant,
+  // nearly opaque at full flood); the wide outer ribbon survives only as a NARROW
+  // low-opacity pale-cyan foam edge. A thin third layer on top carries scrolling
+  // procedural ripple streaks (canvas alphaMap, RepeatWrapping, offset in update()).
   // Hidden when level ~ 0 (low phase), so no fake water on dry grass.
-  // Each vertex is lifted terrain-following (+0.32 outer, +0.38 inner) so the water
-  // stays visible even where the terrain is higher than the old flat y=1.70 ribbon.
-  const outerMat = new THREE.MeshStandardMaterial({
-    color: 0xf2fbfa,
-    roughness: 0.55,
+  // Each vertex is lifted terrain-following (+0.32 outer, +0.38 inner, +0.40 streaks)
+  // so the water stays visible even where the terrain is higher than the old flat y=1.70 ribbon.
+  // Unlit (MeshBasicMaterial) for the whole flood ribbon: a lit material keeps
+  // losing to specular/fog/tone-map at grazing distance (near-white at 4.1 sun
+  // alignment), so the body must read as blue water down the entire flooded road.
+  // Ripple perception is carried by the streak layer, not by material shading.
+  // Fog stays enabled so atmospheric perspective still applies.
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0xd8f4f2, // pale cyan: reads as a foam edge, not the water body
     transparent: true,
     opacity: 0,
     depthWrite: false,
     side: THREE.DoubleSide,
+    fog: true,
   });
-  const innerMat = new THREE.MeshStandardMaterial({
-    color: 0x089fd0,
-    roughness: 0.4,
+  const innerMat = new THREE.MeshBasicMaterial({
+    color: 0x0a7cb8, // saturated azure, slightly brighter than the old lit version (unlit)
     transparent: true,
     opacity: 0,
     depthWrite: false,
     side: THREE.DoubleSide,
+    fog: true,
+  });
+  const streakTex = makeStreakTexture();
+  streakTex.repeat.set(10, 1); // 10 tiles along the ~220u route: one dash field per route segment
+  const streakMat = new THREE.MeshBasicMaterial({
+    color: 0xeafcff, // white-cyan highlights
+    alphaMap: streakTex,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
   });
 
   const foam = new THREE.Group();
   const outerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 11, 0.32);
   const outer = new THREE.Mesh(outerGeo.geo, outerMat);
   outer.renderOrder = 1;
-  const innerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 7.5, 0.38);
+  const innerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 9.5, 0.38);
   const inner = new THREE.Mesh(innerGeo.geo, innerMat);
   inner.renderOrder = 1;
-  foam.add(outer, inner);
+  const streakGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 8.5, 0.40, 10);
+  const streaks = new THREE.Mesh(streakGeo.geo, streakMat);
+  streaks.renderOrder = 2; // above the inner band so streaks sit on the water, not under it
+  foam.add(outer, inner, streaks);
   foam.visible = false;
   scene.add(foam);
 
@@ -97,16 +143,21 @@ export function createTide(scene) {
       const seconds = state.secondsToFlood;
       state.label = `TIDE FLOODS IN ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
-    outerMat.opacity = level * 0.55;
-    innerMat.opacity = level * 0.92;
-    // Terrain-following base offsets stay put; the ribbon only rises level*RISE above its base.
+    outerMat.opacity = level * 0.35;   // foam edge only, never dominates the road
+    innerMat.opacity = level * 0.96;   // saturated water body at full flood
+    streakMat.opacity = level * 0.35;  // subtle ripple streaks on top of the body
+    // Terrain-following base offsets stay put; the ribbons only rise level*RISE above their base.
     const rise = level * RISE;
     const outerArr = outer.geometry.attributes.position.array;
     for (let v = 0; v < outerGeo.baseYs.length; v++) outerArr[v * 3 + 1] = outerGeo.baseYs[v] + rise;
     const innerArr = inner.geometry.attributes.position.array;
     for (let v = 0; v < innerGeo.baseYs.length; v++) innerArr[v * 3 + 1] = innerGeo.baseYs[v] + rise;
+    const streakArr = streaks.geometry.attributes.position.array;
+    for (let v = 0; v < streakGeo.baseYs.length; v++) streakArr[v * 3 + 1] = streakGeo.baseYs[v] + rise;
     outer.geometry.attributes.position.needsUpdate = true;
     inner.geometry.attributes.position.needsUpdate = true;
+    streaks.geometry.attributes.position.needsUpdate = true;
+    streakTex.offset.x = (elapsed * 0.02) % 1; // ripple streaks drift along the route
     foam.visible = level > 0.005;
     return state;
   }

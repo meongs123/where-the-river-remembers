@@ -41,13 +41,13 @@ const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, windo
 const smaaPass = new SMAAPass(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
 smaaPass.enabled = false;
 composer.addPass(bloomPass); composer.addPass(smaaPass); composer.addPass(new OutputPass());
-const hemi = new THREE.HemisphereLight(0xffd0a1, 0x688a62, 2.45);
+const hemi = new THREE.HemisphereLight(0xffd0a1, 0x688a62, 1.85);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffbd82, 3.75);
+const sun = new THREE.DirectionalLight(0xffbd82, 4.1);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -110; sun.shadow.camera.right = 110; sun.shadow.camera.top = 110; sun.shadow.camera.bottom = -110;
-sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00022; sun.shadow.normalBias = 0.025;
-const sunDir = new THREE.Vector3(-20, 58, -238).normalize(); let sunLast = null; // north, 13.6° elevation: disc sits upper-center-left of the spawn frame clear of the task panel; descends into the north horizon
+sun.shadow.camera.left = -85; sun.shadow.camera.right = 85; sun.shadow.camera.top = 85; sun.shadow.camera.bottom = -85;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 420; sun.shadow.bias = -0.00022; sun.shadow.normalBias = 0.8; sun.shadow.radius = 4;
+const sunDir = new THREE.Vector3(-52, 130, -205).normalize(); let sunLast = null; // NW azimuth (N14°W), 31.6° elevation: shadows run ~1.6x object height toward S14°E (camera-right in the chase view) and stay inside the ±85 shadow box; disc descends into the northwest horizon
 scene.add(sun); scene.add(sun.target);
 
 // Dusk sky: color stops pair as [day, dusk] and lerp over the 185-second dusk window.
@@ -79,11 +79,11 @@ function updateDusk(t) {
   skyTexture.needsUpdate = true;
   scene.fog.color.set(lerpColorCss(DUSK_COLORS.fog[0], DUSK_COLORS.fog[1], t));
   sun.color.set(lerpColorCss(DUSK_COLORS.sun[0], DUSK_COLORS.sun[1], t));
-  sun.intensity = 3.75 - 1.6 * t;
+  sun.intensity = 4.1 - 1.75 * t;
   hemi.color.set(lerpColorCss(DUSK_COLORS.hemi[0][0], DUSK_COLORS.hemi[0][1], t));
   hemi.groundColor.set(lerpColorCss(DUSK_COLORS.hemi[1][0], DUSK_COLORS.hemi[1][1], t));
-  hemi.intensity = 2.45 - 0.45 * t;
-  renderer.toneMappingExposure = 1.58 - 0.24 * t;
+  hemi.intensity = 1.85 - 0.34 * t;
+  renderer.toneMappingExposure = 1.58 - 0.24 * t; // day exposure unchanged: sun up (3.75->4.1) vs hemi down (2.45->1.85) keeps lit ground near old brightness while shadowed ground falls further
   sunSprite.position.copy(sunAltDir).lerp(sunHorizonDir, t).normalize().multiplyScalar(SUN_DIST);
   const sunScale = 150 - 35 * t; sunSprite.scale.set(sunScale, sunScale, 1);
   sunSprite.material.color.copy(SUN_DISC_DAY).lerp(SUN_DISC_DUSK, t);

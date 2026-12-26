@@ -102,7 +102,7 @@ function buildNpc(name, x, z, index, assets) {
     satchel.position.set(0.55, 2.4, 0.25);
     satchel.rotation.z = -0.2;
     group.add(satchel);
-    group.traverse(o => { o.castShadow = false; });
+    group.traverse(o => { o.castShadow = true; });
   }
   const plate = nameplate(name);
   // Stagger plate height on a +0.4 cycle of 3 so adjacent NPCs don't stack labels.
