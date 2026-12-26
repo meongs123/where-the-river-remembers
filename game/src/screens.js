@@ -1,5 +1,8 @@
-import { DISTRICTS, MAJOR_LANDMARKS, POIS, ROADS, CONTENT_COUNTS, LANDMARKS, WORLD_BOUNDS } from './world-data.js';
+import { DISTRICTS, MAJOR_LANDMARKS, POIS, ROADS, CONTENT_COUNTS, LANDMARKS, WORLD_BOUNDS, LOW_CAUSEWAY_ROUTE, HIGH_TERRACE_ROUTE } from './world-data.js';
 import { riverZ } from './terrain.js';
+
+// polyline length in world meters; route ETAs are computed from this, never hardcoded
+const routeLen = pts => { let acc = 0; for (let i = 1; i < pts.length; i++) acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return acc; };
 
 export function createScreens() {
   const byId=id=>document.getElementById(id);
@@ -89,6 +92,14 @@ export function createScreens() {
     g.strokeStyle='#f3e2b3'; g.lineWidth=3; g.setLineDash([7,5]);
     (ROADS||[]).forEach(r=>{g.beginPath();(r.points||[]).forEach((p,i)=>i?g.lineTo(X(p.x),Y(p.z)):g.moveTo(X(p.x),Y(p.z)));g.stroke();});
     g.setLineDash([]);
+    // route decision lines: LOW_CAUSEWAY (coral when flooded/rising, amber when dry) and
+    // HIGH_TERRACE (green when the low road is wet, amber when dry) — thick, over districts
+    const tideState=(s.tide&&typeof s.tide==='object')?s.tide:null;
+    const lowWet=!tideState||(tideState.flooded===true||tideState.phase==='flooded'||tideState.phase==='rising');
+    const routeLine=(pts,color)=>{g.lineCap='round'; g.lineJoin='round'; g.lineWidth=6; g.strokeStyle=color; g.beginPath();
+      pts.forEach((p,i)=>i?g.lineTo(X(p.x),Y(p.z)):g.moveTo(X(p.x),Y(p.z))); g.stroke(); g.lineCap='butt';};
+    routeLine(LOW_CAUSEWAY_ROUTE, lowWet?'#ff5148':'#e8a33d');
+    routeLine(HIGH_TERRACE_ROUTE, lowWet?'#3fae49':'#e8a33d');
     // POI dots only, no text
     (POIS||[]).forEach(p=>{g.beginPath(); g.arc(X(p.x),Y(p.z),3,0,Math.PI*2); g.fillStyle='#fff6da'; g.fill(); g.strokeStyle='#6b543a'; g.lineWidth=1; g.stroke();});
     // major landmarks: gold dots
@@ -146,6 +157,26 @@ export function createScreens() {
       g.lineWidth=3.5; g.strokeStyle='rgba(24,30,20,.85)'; g.fillStyle='#fff4cf';
       g.strokeText(p.name,px,py); g.fillText(p.name,px,py);
     });
+    // route labels near the fork: 'LOW FLOODED'/'TERRACE DRY' when the low road is wet,
+    // neutral 'LOW ROAD'/'TERRACE' when dry; nudged vertically off district labels
+    const routeLabels=[
+      {txt:lowWet?'LOW FLOODED':'LOW ROAD',cx:X(LOW_CAUSEWAY_ROUTE[2].x),cy:Y(LOW_CAUSEWAY_ROUTE[2].z)+20,color:lowWet?'#ff5148':'#9a6a15',dir:1},
+      {txt:lowWet?'TERRACE DRY':'TERRACE',cx:X(HIGH_TERRACE_ROUTE[2].x),cy:Y(HIGH_TERRACE_ROUTE[2].z)-20,color:lowWet?'#2e8f3e':'#7a6a45',dir:-1}
+    ];
+    g.font='bold 12px Georgia'; g.textAlign='center'; g.textBaseline='middle';
+    const placedRouteBoxes=[];
+    routeLabels.forEach(l=>{
+      const half=g.measureText(l.txt).width/2+4;
+      const clampX=v=>Math.max(plotX+14+half,Math.min(plotX+plotW-14-half,v));
+      const clampY=v=>Math.max(plotY+18,Math.min(plotY+plotH-14,v));
+      let cx=clampX(l.cx), cy=clampY(l.cy), n=0;
+      const hit=(bx,by)=>labelRects.some(r=>bx-half<r.right&&bx+half>r.left&&by-9<r.bottom&&by+9>r.top)
+        ||placedRouteBoxes.some(b=>bx-half<b.right&&bx+half>b.left&&by-9<b.bottom&&by+9>b.top);
+      while(hit(cx,cy)&&n<6){cy+=l.dir*9; cy=clampY(cy); if(cy===clampY(l.cy)){cy=clampY(l.cy);break;} n++;}
+      placedRouteBoxes.push({left:cx-half,right:cx+half,top:cy-9,bottom:cy+9});
+      g.lineWidth=4; g.strokeStyle='rgba(24,30,20,.9)'; g.fillStyle=l.color;
+      g.strokeText(l.txt,cx,cy); g.fillText(l.txt,cx,cy);
+    });
     // active contract route: amber dashed 4px player->target + filled amber target dot (drawn after district labels so it reads)
     if(s.player&&s.activeContract&&s.activeContract.to){
       g.strokeStyle='#ffbc63'; g.lineWidth=4; g.setLineDash([9,7]); g.lineCap='round';
@@ -183,20 +214,32 @@ export function createScreens() {
     const disc=Array.isArray(s.discovered)?s.discovered.length:(s.discovered||0);
     const rows=[['Lantern shores lit',`${s.litCount||0}/5`],['Contracts done',`${pCounts.contractsDone||0}/${CONTENT_COUNTS.contracts}`],['Memory shards',`${pCounts.shards||0}/${CONTENT_COUNTS.shards}`],['Landmarks found',`${disc}/${CONTENT_COUNTS.landmarks}`],['Coins',`${s.coins||0}`]];
     rows.forEach((r,i)=>{
-      const ry=78+i*29;
+      const ry=78+i*24;
       g.font='13px Georgia'; g.fillStyle='#2d2418'; g.fillText(r[0],PL,ry);
       g.font='bold 17px Georgia'; g.textAlign='right'; g.fillStyle='#7a4512'; g.fillText(r[1],PR,ry);
       g.textAlign='left';
-      if(i<rows.length-1){g.strokeStyle='rgba(138,111,69,.3)'; g.lineWidth=1; g.beginPath(); g.moveTo(PL,ry+14.5); g.lineTo(PR,ry+14.5); g.stroke();}
+      if(i<rows.length-1){g.strokeStyle='rgba(138,111,69,.3)'; g.lineWidth=1; g.beginPath(); g.moveTo(PL,ry+12); g.lineTo(PR,ry+12); g.stroke();}
     });
     g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
-    g.beginPath(); g.moveTo(PL,214); g.lineTo(PR,214); g.stroke();
+    g.beginPath(); g.moveTo(PL,192); g.lineTo(PR,192); g.stroke();
     g.font='bold 15px Georgia'; g.fillStyle='#7a4512'; g.textAlign='left';
-    g.fillText(`${CONTENT_COUNTS.vehicles} VEHICLES`,PL,238);
+    g.fillText(`${CONTENT_COUNTS.vehicles} VEHICLES`,PL,214);
     g.font='12.5px Georgia'; g.fillStyle='#2d2418';
-    ['River Skiff — 6 canal docks','Sky Gondola — Bellwood to','Glass Heights','Ember Cart — Market to Harbor','Horse — 4 stables, Shift gallop'].forEach((v,i)=>g.fillText(v,i===2?PL+14:PL,258+i*18));
+    ['River Skiff — 6 canal docks','Sky Gondola — Bellwood to','Glass Heights','Ember Cart — Market to Harbor','Horse — 4 stables, Shift gallop'].forEach((v,i)=>g.fillText(v,i===2?PL+14:PL,234+i*18));
+    // compact route-decision block: low length + flooded ETA vs terrace length + dry ETA,
+    // computed from route data at gallop 86 m/s, flood-current multiplier 0.35;
+    // rows sit at y321/334, clear of every neighbor: 'Horse' vehicles row (306, ends 312.3) above,
+    // divider at 344 below, NEXT nameLine (362, starts ~355.5) clear
+    const G=86, FC=0.35;
+    const lowLen=routeLen(LOW_CAUSEWAY_ROUTE), highLen=routeLen(HIGH_TERRACE_ROUTE);
+    const lowFloodEta=Math.round(lowLen/(G*FC)), highDryEta=Math.round(highLen/G);
+    g.font='bold 11px Georgia'; g.textAlign='left'; g.textBaseline='middle';
+    g.fillStyle=lowWet?'#c53a2e':'#8a6f45';
+    g.fillText(`LOW ${Math.round(lowLen)}m · ≈${lowFloodEta}s FLOOD`,PL,321);
+    g.fillStyle=lowWet?'#2e7d36':'#8a6f45';
+    g.fillText(`TERRACE ${Math.round(highLen)}m · ≈${highDryEta}s DRY`,PL,334);
     g.strokeStyle='rgba(138,111,69,.45)'; g.lineWidth=1;
-    g.beginPath(); g.moveTo(PL,346); g.lineTo(PR,346); g.stroke();
+    g.beginPath(); g.moveTo(PL,344); g.lineTo(PR,344); g.stroke();
     const nameLine=(y,cap,txt,capColor)=>{
       let fs=13, cf=Math.round(fs*.85);
       g.font=`bold ${cf}px Georgia`; let cw=g.measureText(cap).width;

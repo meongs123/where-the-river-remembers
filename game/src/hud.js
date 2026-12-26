@@ -15,6 +15,18 @@ const MINIMAP_NAMES = {
   'frostmere-peak': 'Frostmere', reedmarsh: 'Reedmarsh', 'sunspire-steppe': 'Steppe', 'pearlwater-lagoon': 'Lagoon',
 };
 
+// Sim-true banner decision numbers: route lengths from the route data, travel times at the
+// real horse speeds from player.js (gallop 86 m/s, flood-current multiplier 0.35 on the
+// causeway). Lengths computed once at module load; nothing below hardcodes a distance or ETA.
+const routeLength = pts => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return s; };
+const LOW_ROUTE_LEN = routeLength(LOW_CAUSEWAY_ROUTE);
+const HIGH_ROUTE_LEN = routeLength(HIGH_TERRACE_ROUTE);
+const HORSE_GALLOP = 86, FLOOD_CURRENT_MULT = 0.35;
+const LOW_M = Math.round(LOW_ROUTE_LEN), HIGH_M = Math.round(HIGH_ROUTE_LEN);
+const LOW_DRY_ETA_S = Math.round(LOW_ROUTE_LEN / HORSE_GALLOP);
+const LOW_FLOOD_ETA_S = Math.round(LOW_ROUTE_LEN / (HORSE_GALLOP * FLOOD_CURRENT_MULT));
+const HIGH_DRY_ETA_S = Math.round(HIGH_ROUTE_LEN / HORSE_GALLOP);
+
 export function createHud() {
   const screens = createScreens();
   const task = byId('task-copy'), timerEl = byId('timer'), countEl = byId('lantern-count');
@@ -156,8 +168,8 @@ export function createHud() {
     // Hook banner: driven only by sim-true tide state; DOM touched only when the banner key changes.
     const s2f = tide.secondsToFlood == null ? Infinity : Math.max(0, Math.round(tide.secondsToFlood));
     let bannerKey = null, bannerT = '', bannerS = '';
-    if (phase === 'rising') { bannerKey = 'rising'; bannerT = 'THE TIDE IS FLOODING THE CAUSEWAY'; bannerS = 'CHOOSE YOUR ROUTE — LOW ROAD NOW, OR CLIMB'; }
-    else if (phase === 'flooded') { bannerKey = 'flooded'; bannerT = 'CAUSEWAY FLOODED'; bannerS = 'TAKE THE TERRACE — OR RIDE THE SKIFF'; }
+    if (phase === 'rising') { bannerKey = 'rising'; bannerT = 'THE TIDE IS FLOODING THE CAUSEWAY'; bannerS = `LOW ${LOW_M}m ~${LOW_DRY_ETA_S}s GALLOP · TERRACE ${HIGH_M}m ~${HIGH_DRY_ETA_S}s DRY`; }
+    else if (phase === 'flooded') { bannerKey = 'flooded'; bannerT = 'CAUSEWAY FLOODED'; bannerS = `LOW ${LOW_M}m ~${LOW_FLOOD_ETA_S}s IN FLOOD · TERRACE ${HIGH_M}m ~${HIGH_DRY_ETA_S}s DRY`; }
     else if (phase === 'low' && s2f <= 8) { bannerKey = `low-${s2f}`; bannerT = `TIDE FLOODS IN ${Math.floor(s2f / 60)}:${String(s2f % 60).padStart(2, '0')}`; bannerS = 'CROSS THE LOW ROAD NOW — OR CLIMB'; }
     else if (phase === 'ebbing' && tide.level > 0.55) { bannerKey = 'ebbing'; bannerT = 'THE TIDE IS EBBING'; bannerS = 'THE CAUSEWAY IS REOPENING'; }
     if (bannerKey !== lastBannerKey) {

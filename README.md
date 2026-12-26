@@ -2,7 +2,7 @@
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/meongs123/where-the-river-remembers/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
-# Where the River Remembers — Outrun the Flood Tide
+# Where the River Remembers — Causeway Flooded: Low 214m or Terrace 244m, 11 Districts, 48 Landmarks, 4 Vehicles
 
 An open-world journey across a drowned river continent at dusk: chart 11 distinct districts as the tide rises and ebbs, ride skiff, gondola, cart, and horse between shores, and bring five distant lanterns back into view before darkness settles.
 

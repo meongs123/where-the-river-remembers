@@ -1,13 +1,18 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { LOW_CAUSEWAY_ROUTE } from './world-data.js';
+import { terrainHeight } from './terrain.js';
 
 const CYCLE = 60;
 const clamp01 = value => Math.max(0, Math.min(1, value));
 const smoothstep = value => value * value * (3 - 2 * value);
 
-// Build a flat ribbon geometry (xz-plane strips) along a route of {x,z} points.
-function buildRibbon(route, width, y) {
+// Build a terrain-following ribbon (xz-plane strips) along a route of {x,z} points.
+// Each vertex sits at terrainHeight(x,z) + yLift, so the water drapes over hills,
+// ridges and causeway terrain instead of floating under the surface. Returns the
+// geometry plus the per-vertex base Y values so update() can add a small tide rise.
+function buildRibbon(route, width, yLift) {
   const positions = new Float32Array(route.length * 6);
+  const baseYs = new Float32Array(route.length * 2);
   const indices = [];
   for (let i = 0; i < route.length; i++) {
     const p = route[i];
@@ -17,7 +22,10 @@ function buildRibbon(route, width, y) {
     const len = Math.hypot(tx, tz) || 1;
     const nx = -tz / len * width / 2;
     const nz = tx / len * width / 2;
-    positions.set([p.x + nx, y, p.z + nz, p.x - nx, y, p.z - nz], i * 6);
+    const yA = terrainHeight(p.x + nx, p.z + nz) + yLift;
+    const yB = terrainHeight(p.x - nx, p.z - nz) + yLift;
+    positions.set([p.x + nx, yA, p.z + nz, p.x - nx, yB, p.z - nz], i * 6);
+    baseYs.set([yA, yB], i * 2);
     if (i < route.length - 1) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, c, b, b, c, d);
@@ -27,17 +35,21 @@ function buildRibbon(route, width, y) {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return geo;
+  return { geo, baseYs };
 }
 
 export function createTide(scene) {
   const state = { level: 0, waterY: 0.35, flooded: false, phase: 'low', secondsToFlood: 18, label: 'TIDE FLOODS IN 0:18' };
 
-  const BASE_Y = 0.95; // just above the causeway stones
-  const RISE = 0.75;    // ribbon rises slightly with tide level
+  const RISE = 0.25;      // ribbon rises slightly with tide level, above the terrain-following base
 
+  // Flood ribbon: outer ring reads as white foam, the wide inner band is the vivid
+  // teal-blue water body so the center of the road dominates over the stones.
+  // Hidden when level ~ 0 (low phase), so no fake water on dry grass.
+  // Each vertex is lifted terrain-following (+0.32 outer, +0.38 inner) so the water
+  // stays visible even where the terrain is higher than the old flat y=1.70 ribbon.
   const outerMat = new THREE.MeshStandardMaterial({
-    color: 0xe8dcc0,
+    color: 0xf2fbfa,
     roughness: 0.55,
     transparent: true,
     opacity: 0,
@@ -45,7 +57,7 @@ export function createTide(scene) {
     side: THREE.DoubleSide,
   });
   const innerMat = new THREE.MeshStandardMaterial({
-    color: 0xfff6e0,
+    color: 0x089fd0,
     roughness: 0.4,
     transparent: true,
     opacity: 0,
@@ -54,9 +66,11 @@ export function createTide(scene) {
   });
 
   const foam = new THREE.Group();
-  const outer = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 7, BASE_Y), outerMat);
+  const outerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 11, 0.32);
+  const outer = new THREE.Mesh(outerGeo.geo, outerMat);
   outer.renderOrder = 1;
-  const inner = new THREE.Mesh(buildRibbon(LOW_CAUSEWAY_ROUTE, 3.2, BASE_Y), innerMat);
+  const innerGeo = buildRibbon(LOW_CAUSEWAY_ROUTE, 7.5, 0.38);
+  const inner = new THREE.Mesh(innerGeo.geo, innerMat);
   inner.renderOrder = 1;
   foam.add(outer, inner);
   foam.visible = false;
@@ -83,11 +97,14 @@ export function createTide(scene) {
       const seconds = state.secondsToFlood;
       state.label = `TIDE FLOODS IN ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
-    outerMat.opacity = level * 0.22;
-    innerMat.opacity = level * 0.16;
-    const y = BASE_Y + level * RISE;
-    outer.geometry.attributes.position.array.forEach((_, i, arr) => { if (i % 3 === 1) arr[i] = y; });
-    inner.geometry.attributes.position.array.forEach((_, i, arr) => { if (i % 3 === 1) arr[i] = y; });
+    outerMat.opacity = level * 0.55;
+    innerMat.opacity = level * 0.92;
+    // Terrain-following base offsets stay put; the ribbon only rises level*RISE above its base.
+    const rise = level * RISE;
+    const outerArr = outer.geometry.attributes.position.array;
+    for (let v = 0; v < outerGeo.baseYs.length; v++) outerArr[v * 3 + 1] = outerGeo.baseYs[v] + rise;
+    const innerArr = inner.geometry.attributes.position.array;
+    for (let v = 0; v < innerGeo.baseYs.length; v++) innerArr[v * 3 + 1] = innerGeo.baseYs[v] + rise;
     outer.geometry.attributes.position.needsUpdate = true;
     inner.geometry.attributes.position.needsUpdate = true;
     foam.visible = level > 0.005;
