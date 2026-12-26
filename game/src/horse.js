@@ -26,6 +26,14 @@ const leatherMat = new THREE.MeshStandardMaterial({ color: 0x452b20, roughness: 
 const brassMat = new THREE.MeshStandardMaterial({ color: 0xc58a3b, metalness: 0.48, roughness: 0.4 });
 const amberMat = new THREE.MeshStandardMaterial({ color: 0xffad3f, emissive: 0xff7a14, emissiveIntensity: 1.5, roughness: 0.32 });
 const clamp = THREE.MathUtils.clamp;
+// Shared ground-contact collar parts for the stable posts (built once, instanced per stable
+// in addStableCollars): soil disc + 2 small stones per post, like the tree bases.
+const collarDiscGeo = new THREE.CylinderGeometry(0.95, 1.1, 0.16, 12);
+const collarStoneGeo = new THREE.DodecahedronGeometry(0.28, 0);
+const collarSoilMat = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+const collarStoneMat = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.9 });
+const frac = v => ((v % 1) + 1) % 1;
+const stableCollars = [];
 
 function add(parent, geo, mat, pos, scale, cast = false) {
   const mesh = new THREE.Mesh(geo, mat);
@@ -100,12 +108,16 @@ function makeHorse(index) {
   return { group, body, neck, tail, legs, ears, light, home: STABLES[index], phase: index * 1.43, index };
 }
 
-function addStable(scene, stable) {
+function addStable(scene, stable, terrainHeight) {
   const { x, z } = stable, y = 0; // caller sets each prop's terrain height
+  const baseY = terrainHeight(x, z);
+  // Keep each fence/sign post planted on the local ground: the group base sits at the
+  // stable's own terrain height, so offset the post by the terrain delta at its own spot.
+  const py = (dx, dz) => 1.1 + (terrainHeight(x + dx, z + dz) - baseY);
   const group = new THREE.Group(); group.position.set(x, y, z); scene.add(group);
   for (const dx of [-3.7, 3.7]) {
-    add(group, stablePostGeo, railMat, [dx, 1.1, 3], [1, 1, 1]);
-    add(group, stablePostGeo, railMat, [dx, 1.1, -3], [1, 1, 1]);
+    add(group, stablePostGeo, railMat, [dx, py(dx, 3), 3], [1, 1, 1]);
+    add(group, stablePostGeo, railMat, [dx, py(dx, -3), -3], [1, 1, 1]);
   }
   for (const zz of [2.35, 3.55]) {
     add(group, stableRailGeo, railMat, [0, zz, 3], [1, 1, 1]);
@@ -114,7 +126,7 @@ function addStable(scene, stable) {
   add(group, boxGeo, hayMat, [-2.35, 0.72, -2.15], [1.5, 1.35, 1.35]);
   add(group, boxGeo, troughMat, [2.5, 0.62, 2.0], [2.1, 0.62, 0.9]);
   add(group, boxGeo, waterMat, [2.5, 0.96, 2.0], [1.82, 0.05, 0.66]);
-  const post = add(group, boxGeo, railMat, [4.7, 1.25, 0], [0.34, 2.5, 0.34]);
+  const post = add(group, boxGeo, railMat, [4.7, py(4.7, 0), 0], [0.34, 2.5, 0.34]);
   add(group, boxGeo, railMat, [4.7, 2.55, 0], [2.8, 1.05, 0.22]);
   const c = document.createElement('canvas'); c.width = 512; c.height = 160;
   const ctx = c.getContext('2d'); ctx.fillStyle = '#263b32'; ctx.fillRect(0, 0, 512, 160);
@@ -123,16 +135,47 @@ function addStable(scene, stable) {
   const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.78), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
   sign.position.set(4.7, 2.55, 0.14); group.add(sign);
+  // Record collar slots at the 4 fence posts + sign post (world space, local terrain height).
+  for (const [cx, cz] of [[x - 3.7, z + 3], [x + 3.7, z + 3], [x - 3.7, z - 3], [x + 3.7, z - 3], [x + 4.7, z]]) {
+    stableCollars.push([cx, terrainHeight(cx, cz) + 0.04, cz]);
+  }
   return group;
+}
+
+// Two InstancedMeshes (soil discs + stones) cover every stable post base in 2 draw calls.
+function addStableCollars(scene) {
+  const n = stableCollars.length;
+  if (!n) return;
+  const discIM = new THREE.InstancedMesh(collarDiscGeo, collarSoilMat, n);
+  const stoneIM = new THREE.InstancedMesh(collarStoneGeo, collarStoneMat, n * 2);
+  const dummy = new THREE.Object3D();
+  stableCollars.forEach(([cx, cy, cz], i) => {
+    dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+    dummy.position.set(cx, cy, cz);
+    discIM.setMatrixAt(i, dummy.matrix);
+    for (let k = 0; k < 2; k++) {
+      const a = frac(cx * 7.3 + cz * 3.1 + k * 5.9) * Math.PI * 2 + k * Math.PI;
+      const r = 1.2 + frac(cx * 3.7 + cz * 9.1 + k * 2.3) * 0.55, s = 0.75 + 0.45 * frac(cx * 5.1 + cz * 4.3 + k * 7.7);
+      dummy.position.set(cx + Math.cos(a) * r, cy + 0.01, cz + Math.sin(a) * r);
+      dummy.scale.set(s, s * 0.6, s * 1.1);
+      stoneIM.setMatrixAt(i * 2 + k, dummy.matrix);
+    }
+  });
+  for (const im of [discIM, stoneIM]) {
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
+    scene.add(im);
+  }
 }
 
 export function createHorses(scene, terrainHeight) {
   const herd = new THREE.Group(); herd.name = 'rideable-horses'; scene.add(herd);
   const horses = STABLES.map((stable, i) => {
     const horse = makeHorse(i); horse.group.position.set(stable.x, terrainHeight(stable.x, stable.z), stable.z); herd.add(horse.group);
-    addStable(scene, stable).position.y = terrainHeight(stable.x, stable.z);
+    addStable(scene, stable, terrainHeight).position.y = terrainHeight(stable.x, stable.z);
     return horse;
   });
+  addStableCollars(scene);
   let mounted = -1, gallopPhase = 0, mountedYaw = 0;
   function nearHorse(p) {
     let best = null, distance = 13;

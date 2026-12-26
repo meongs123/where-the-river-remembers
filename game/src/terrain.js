@@ -525,10 +525,12 @@ function scatterNature(scene, assets) {
       const y = terrainHeight(x, z) - 0.15;
       put(i % 2 === 0 ? 'nature/stump_round' : 'nature/log', { x, y, z, height: i % 2 === 0 ? 2.2 : 1.8, ry: rand() * Math.PI * 2 });
     }
+    scatterTreeBelts(rand);
     console.info('[terrain] model scatter placements:', placed, '/ 484 attempts, instanced in', sceneModelBatches.size, 'draw calls');
     buildBoulders(scene, rockSpots, terrainHeight);
     flushSceneModelBatches(assets);
-    addGrassTufts(scene, rand);
+    addTreeBaseInstances(scene);
+    addGrassTufts(scene, rand, collectTreeBaseSlots());
     return;
   }
   const reedMat = material(PALETTE.reed), grassMats = [material(0x1c4d1e), material(0x245c22), material(0x173f1a)];
@@ -578,6 +580,92 @@ function scatterNature(scene, assets) {
   addGrassTufts(scene, rand);
 }
 
+// Tree ground-contact: deterministic belts of trees (keys/tints follow the continent's tree
+// scatter, positions offset so the layers interleave). Trees are instanced batches like the
+// rest of the scatter; treeBasePlacements keeps position+scale alive so the contact detail
+// (addTreeBaseInstances: root flare, soil mound, 2 stones) and the grass-collar tufts can be
+// stacked on top after flushSceneModelBatches clears the registry.
+const treeBasePlacements = [];
+function scatterTreeBelts(rand) {
+  const belts = [
+    { x: -118, z: -58, r0: 60, r1: 130, n: 48, key: 'nature/tree_oak', tint: 0x657b3d, h: 10 }, // Bellwood ring
+    { x: -820, z: -540, r0: 50, r1: 160, n: 34, key: 'nature/tree_pineTallA_detailed', tint: 0xc2d4d8, h: 24 }, // Frostmere pines
+    { x: 780, z: 430, r0: 40, r1: 160, n: 32, key: 'nature/tree_tall', tint: 0xa9904e, h: 22 }, // Sunspire steppe edge
+    { x: -800, z: 380, r0: 40, r1: 130, n: 28, key: 'nature/tree_default', tint: 0x6e9189, h: 10 }, // lagoon shore
+  ];
+  const majors = [{x:820,z:-380},{x:-820,z:-540},{x:-90,z:620},{x:780,z:430},{x:-800,z:380},{x:-118,z:-58},{x:128,z:-80},{x:2,z:-132},{x:-235,z:92},{x:225,z:72},{x:0,z:118}];
+  const frac = v => ((v % 1) + 1) % 1;
+  let planted = 0;
+  for (const belt of belts) {
+    let tries = 0;
+    while (planted < belt.n && tries++ < belt.n * 12) {
+      const a = rand() * Math.PI * 2, r = belt.r0 + rand() * (belt.r1 - belt.r0);
+      const x = belt.x + Math.cos(a) * r, z = belt.z + Math.sin(a) * r;
+      let clear = Math.hypot(x, z - 118) > 36 && Math.abs(z - riverZ(x)) > 22;
+      for (const m of majors) { if (Math.hypot(x - m.x, z - m.z) < 46) { clear = false; break; } }
+      if (clear && (routeDistance(x, z, LOW_CAUSEWAY_ROUTE) < 20 || routeDistance(x, z, HIGH_TERRACE_ROUTE) < 20)) clear = false;
+      if (clear && (Math.abs(terrainHeight(x + 4, z) - terrainHeight(x - 4, z)) > 7 || Math.abs(terrainHeight(x, z + 4) - terrainHeight(x, z - 4)) > 7)) clear = false;
+      if (!clear) continue;
+      const p = { x, y: terrainHeight(x, z) - 0.3, z, height: belt.h + rand() * 7, ry: rand() * Math.PI * 2, tint: belt.tint };
+      registerSceneModel(belt.key, p, { tint: belt.tint });
+      treeBasePlacements.push(p);
+      planted++;
+    }
+  }
+  console.info('[terrain] tree-base scatter:', treeBasePlacements.length, 'placements (4 tree batches)');
+}
+
+// One InstancedMesh per contact layer = 4 draw calls total, all world-wide so frustumCulled
+// is off; main.js's distance-cull collector skips InstancedMeshes entirely, so none of
+// these (nor the tree batches) are ever wrongly culled by it.
+function addTreeBaseInstances(scene) {
+  const n = treeBasePlacements.length;
+  if (!n) return;
+  const flareMat = material(0x6b4a32), moundMat = material(0x3a2c20, 1), stoneMat = material(0x9a958c, 0.9);
+  const flareGeo = new THREE.ConeGeometry(1, 1, 8).scale(1.7, 0.9, 1.7); // radius ~1.7 x height ~0.9 flare cone
+  const moundGeo = new THREE.SphereGeometry(2.7, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.16, 1);
+  const stoneGeo = new THREE.DodecahedronGeometry(0.75, 0);
+  const frac = v => ((v % 1) + 1) % 1;
+  const dummy = new THREE.Object3D();
+  const addIM = (name, geo, mat, fill) => {
+    const im = new THREE.InstancedMesh(geo, mat, n);
+    im.name = name;
+    treeBasePlacements.forEach((p, i) => { fill(p, dummy); im.setMatrixAt(i, dummy.matrix); });
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false; im.frustumCulled = false;
+    scene.add(im);
+  };
+  addIM('tree-base-flare', flareGeo, flareMat, (p, d) => {
+    const j = 0.85 + 0.3 * frac(p.x * 13.7 + p.z * 7.1); // scale jitter, sunk 0.15 below the trunk seat
+    d.position.set(p.x, p.y + 0.15, p.z); d.rotation.set(0, p.ry, 0); d.scale.set(j, j, j);
+  });
+  addIM('tree-base-mound', moundGeo, moundMat, (p, d) => {
+    d.position.set(p.x, p.y + 0.34, p.z); d.rotation.set(0, p.ry, 0); d.scale.set(1, 1, 1); // terrain + 0.04
+  });
+  const stone = (k) => (p, d) => {
+    const a = p.ry + k * Math.PI + frac(p.x * 3.1 + p.z * 5.7 + k * 4.3) * Math.PI * 0.6;
+    const r = 1.8 + frac(p.x * 9.3 + p.z * 4.1 + k * 2.7) * 1.0, s = 0.55 + 0.4 * frac(p.x * 6.1 + p.z * 8.9 + k);
+    const sx = p.x + Math.cos(a) * r, sz = p.z + Math.sin(a) * r;
+    d.position.set(sx, terrainHeight(sx, sz) + 0.08, sz);
+    d.rotation.set(0.15, a + k, 0.1); d.scale.set(s, s * 0.6, s * 1.1);
+  };
+  addIM('tree-base-stoneA', stoneGeo, stoneMat, stone(0));
+  addIM('tree-base-stoneB', stoneGeo, stoneMat, stone(1));
+  console.info('[terrain] tree-base instances:', n, 'trees x 4 contact layers');
+}
+// Grass collar: 3 extra tuft slots ringed at radius ~3.2 around each tree base, folded into
+// the existing wind-animated tuft InstancedMeshes (no new draw calls).
+function collectTreeBaseSlots() {
+  const out = [];
+  for (const p of treeBasePlacements) {
+    for (let k = 0; k < 3; k++) {
+      const a = p.ry + k * (Math.PI * 2 / 3) + 0.4;
+      out.push([p.x + Math.cos(a) * 3.2, p.z + Math.sin(a) * 3.2, 0.5 + (p.ry + k) % 0.5, 1]);
+    }
+  }
+  return out;
+}
+
 // Instanced grass tufts: one blade geometry, three InstancedMeshes (one per green material)
 // = 3 draw calls for ~1500 blades. Excluded from route ribbons, water, the spawn/market
 // plaza and the causeway by the same distance rules the model scatter uses.
@@ -605,7 +693,7 @@ gl_Position = projectionMatrix * mvPosition;`);
   };
   return m;
 }
-function addGrassTufts(scene, rand) {
+function addGrassTufts(scene, rand, extraSlots = []) {
   const bladeGeo = new THREE.ConeGeometry(0.32, 1, 4, 1);
   bladeGeo.translate(0, 0.5, 0); // base at y=0 so wind lift weights the blade tip, not the root
   const mats = [makeTuftMaterial(0x1c4d1e, 0), makeTuftMaterial(0x245c22, 1), makeTuftMaterial(0x173f1a, 2)]; // existing darkened greens, keep variation
@@ -631,6 +719,7 @@ function addGrassTufts(scene, rand) {
     if (tuftExcluded(x, z)) continue;
     slots.push([x, z, 0.7 + rand() * 0.9, 1 + Math.floor(rand() * 2)]);
   }
+  for (const [x, z, h, n] of extraSlots) slots.push([x, z, h, n]); // tree-base grass-collar tufts
   const byMat = [[], [], []];
   let total = 0;
   for (const [x, z, h, n] of slots) for (let k = 0; k < n; k++) byMat[total++ % 3].push([x, z, h]);

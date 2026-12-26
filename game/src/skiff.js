@@ -94,7 +94,13 @@ export function createSkiff(scene, assets = null) {
     } else if (spec.bank === 'south') {
       const plankMats = [wood, lightWood, darkWood];
       for (let i = -2; i <= 2; i++) makeMesh(group, new THREE.BoxGeometry(7.6, 0.24, 1.15), plankMats[(i + 2) % plankMats.length], 0, -0.08, i * 1.08);
-      for (const x of [-3.35, 3.35]) for (const z of [-2.05, 2.05]) makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, 2.8, 7), postMat, x, -1.35, z);
+      for (const x of [-3.35, 3.35]) for (const z of [-2.05, 2.05]) {
+        // Corner post reaches the local bank: the south deck is fixed at 2.9 while the bank
+        // terrain can sit far below (or slightly above) it, so size the post per spot.
+        const topY = 0.05, plainBottom = -2.75;
+        const bottomY = Math.min(plainBottom, terrainHeight(spec.x + x, spec.z + z) - deckY + 0.15);
+        makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, topY - bottomY, 7), postMat, x, (topY + bottomY) / 2, z);
+      }
     } else {
       makeMesh(group, new THREE.BoxGeometry(5.4, 0.28, 3.8), signMat, 0, -0.16, 0);
       for (const x of [-2.25, 2.25]) makeMesh(group, new THREE.CylinderGeometry(0.17, 0.21, 0.8, 7), postMat, x, -0.46, 0);
@@ -107,7 +113,13 @@ export function createSkiff(scene, assets = null) {
     for (let i = 0; i < 5; i++) {
       const plankY = -0.08 - i * 0.17, plankZ = dir * (3.2 + i * 1.65);
       makeMesh(group, new THREE.BoxGeometry(5, 0.22, 1.7), plankMats[i % 3], 0, plankY, plankZ);
-      if (i >= 2) for (const x of [-2.2, 2.2]) makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, 3, 7), postMat, x, plankY - 1.4, plankZ);
+      if (i >= 2) for (const x of [-2.2, 2.2]) {
+        // Pier post reaches the local bank/riverbed instead of a fixed 3u drop: the north
+        // piers already reach the water, while the south banks can sink far below the deck.
+        const topY = plankY + 0.1, plainBottom = plankY - 2.9;
+        const bottomY = Math.min(plainBottom, terrainHeight(spec.x + x, spec.z + plankZ) - deckY + 0.15);
+        makeMesh(group, new THREE.CylinderGeometry(0.16, 0.2, topY - bottomY, 7), postMat, x, (topY + bottomY) / 2, plankZ);
+      }
     }
 
     // Every landing carries a recognizable sign and lantern, visible above the bank.
@@ -159,6 +171,11 @@ export function createSkiff(scene, assets = null) {
     return { mesh, material, age: 99 };
   });
   let wakeCursor = 0, splashCursor = 0, lastWake = null, targetDock = 1;
+  let staged = false, stageX = 0, stageZ = 0, stageYaw = 0;
+  function stageAt(x, z, yaw) {
+    staged = true; stageX = x; stageZ = z; stageYaw = yaw;
+    skiff.position.x = x; skiff.position.z = z; skiff.rotation.y = yaw; // y settles on the next update bob
+  }
   function splashAt(x, z, y = 0.4) {
     const item = splash[splashCursor++ % splash.length]; item.age = 0; item.mesh.visible = true;
     item.mesh.position.set(x, y + 0.08, z); item.mesh.scale.setScalar(0.35); item.material.opacity = 0.45;
@@ -211,8 +228,8 @@ export function createSkiff(scene, assets = null) {
       }
       lastWake = { x: playerPos.x, z: playerPos.z };
     } else {
-      skiff.position.set(dock.boardX, waterY + Math.sin(t * 2.1) * 0.09, dock.boardZ);
-      skiff.rotation.y = 0;
+      if (staged) skiff.position.set(stageX, waterY + Math.sin(t * 2.1) * 0.09, stageZ), skiff.rotation.y = stageYaw;
+      else skiff.position.set(dock.boardX, waterY + Math.sin(t * 2.1) * 0.09, dock.boardZ), skiff.rotation.y = 0;
       lastWake = null;
     }
     for (const item of [...wakes, ...splash]) {
@@ -226,10 +243,10 @@ export function createSkiff(scene, assets = null) {
   }
   function setRidingVisual(riding) { skiff.visible = true; if (!riding) lastWake = null; }
   function boardAt(index, waterY) {
-    setDock(index); const dock = docks[index]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null;
+    setDock(index); staged = false; const dock = docks[index]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null;
   }
   function disembarkAt(index, waterY) { const dock = docks[index]; splashAt(dock.boardX, dock.boardZ, waterY); lastWake = null; }
-  function reset(waterY) { targetDock = 1; lastWake = null; skiff.visible = true; const dock = docks[targetDock]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splash.forEach(item => { item.age = 99; item.mesh.visible = false; }); wakes.forEach(item => { item.age = 99; item.mesh.visible = false; }); }
+  function reset(waterY) { targetDock = 1; staged = false; lastWake = null; skiff.visible = true; const dock = docks[targetDock]; skiff.position.set(dock.boardX, waterY, dock.boardZ); splash.forEach(item => { item.age = 99; item.mesh.visible = false; }); wakes.forEach(item => { item.age = 99; item.mesh.visible = false; }); }
   console.info('[skiff] deck models:', dockDecks, '/', dockSpecs.length);
-  return { group: skiff, docks, nearestDock, setRidingVisual, update, setDock, boardAt, disembarkAt, reset };
+  return { group: skiff, docks, nearestDock, setRidingVisual, update, setDock, boardAt, disembarkAt, reset, stageAt };
 }

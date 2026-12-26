@@ -11,6 +11,12 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9944a, metalness: 0.55, roughness: 0.38 });
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9b36, emissiveIntensity: 1.8, roughness: 0.3, transparent: true, depthWrite: false });
   const ringGeo = new THREE.TorusGeometry(3.6, 0.22, 8, 32);
+  // Shared ground-contact collar parts for the cart stop posts: soil disc + 2 stones.
+  const collarSoilMat = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+  const collarStoneMat = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.9 });
+  const collarDiscGeo = new THREE.CylinderGeometry(0.95, 1.1, 0.16, 12);
+  const collarStoneGeo = new THREE.DodecahedronGeometry(0.3, 0);
+  const frac = v => ((v % 1) + 1) % 1;
 
   function makeMesh(parent, geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) {
     const m = new THREE.Mesh(geo, mat);
@@ -53,7 +59,7 @@ export function createVehicles(scene, terrainHeight, onEvent) {
     const label = makeLabel('SKY GONDOLA');
     label.position.set(0, 19.5, 0);
     group.add(label);
-    return { ...s, group, ring, topY: y + 15 };
+    return { ...s, group, ring, topY: y + 15, label };
   });
 
   const t1 = new THREE.Vector3(gondolaTowers[0].x, gondolaTowers[0].topY, gondolaTowers[0].z);
@@ -69,6 +75,7 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   const gondolaCabin = new THREE.Group();
   gondolaCabin.name = 'moving-vehicle'; // distance-cull collector in main.js skips ancestors named 'moving-vehicle'
   scene.add(gondolaCabin);
+  gondolaCabin.scale.setScalar(1.45); // cabin reads small vs the towers; scale about the group origin keeps staged/riding positions unchanged
   const cabinBody = new THREE.Group();
   gondolaCabin.add(cabinBody);
   makeMesh(cabinBody, new THREE.BoxGeometry(2.2, 1.8, 2.2), woodMat, 0, 1, 0);
@@ -98,13 +105,25 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   const cartCurve = new THREE.CatmullRomCurve3(cartPathPoints);
   const cartCurveLen = cartCurve.getLength();
 
-  cartStops.forEach(s => {
+  cartStops.forEach((s, stopIdx) => {
     const group = new THREE.Group();
     const y = terrainHeight(s.x, s.z);
     group.position.set(s.x, y, s.z);
     scene.add(group);
     makeMesh(group, new THREE.CylinderGeometry(0.15, 0.15, 2.5, 6), stoneMat, 2, 1.25, 0);
     makeMesh(group, new THREE.BoxGeometry(1.2, 0.6, 0.1), woodMat, 2, 2.2, 0);
+    // Ground-contact collar at the stop post base: soil disc + 2 stones at the post's own terrain height.
+    const postY = terrainHeight(s.x + 2, s.z) - y; // local terrain delta under the post
+    const collar = (geo, mat, px, py, pz, sx = 1, sy = 1, sz = 1) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.scale.set(sx, sy, sz);
+      m.castShadow = false; m.receiveShadow = true; group.add(m); return m;
+    };
+    collar(collarDiscGeo, collarSoilMat, 2, postY + 0.04, 0);
+    for (let k = 0; k < 2; k++) {
+      const a = frac(stopIdx * 31 + s.x * 7.3 + s.z * 3.1 + k * 5.9) * Math.PI * 2 + k * Math.PI;
+      const r = 1.25 + frac(stopIdx * 17 + s.x * 3.7 + s.z * 9.1 + k * 2.3) * 0.5, sc = 0.8 + 0.45 * frac(stopIdx * 29 + s.x * 5.1 + s.z * 4.3 + k * 7.7);
+      collar(collarStoneGeo, collarStoneMat, 2 + Math.cos(a) * r, postY + 0.05, Math.sin(a) * r, sc, sc * 0.6, sc * 1.1);
+    }
     const ring = makeMesh(group, ringGeo, ringMat, 0, 0.2, 0);
     ring.rotation.x = -Math.PI / 2;
     const label = makeLabel('EMBER CART');
@@ -115,6 +134,7 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   const cartGroup = new THREE.Group();
   cartGroup.name = 'moving-vehicle'; // distance-cull collector in main.js skips ancestors named 'moving-vehicle'
   scene.add(cartGroup);
+  cartGroup.scale.setScalar(1.55); // body reads tiny next to the courier/horse; group positions (staged/idle/riding) are unaffected
   const cartBody = new THREE.Group();
   cartGroup.add(cartBody);
   makeMesh(cartBody, new THREE.BoxGeometry(2.4, 1.1, 3.6), woodMat, 0, 0.8, 0);
@@ -143,7 +163,10 @@ export function createVehicles(scene, terrainHeight, onEvent) {
   cartGroup.add(cartSign);
 
   let riding = false;
+  let staged = false;
   let kind = null;
+  function hideStagedLabels() { cartSign.visible = false; gondolaTowers[0].label.visible = false; }
+  function showStagedLabels() { cartSign.visible = true; gondolaTowers[0].label.visible = true; }
   let gondolaAt = 0;
   let cartAt = 0;
   let rideProgress = 0;
@@ -174,6 +197,9 @@ export function createVehicles(scene, terrainHeight, onEvent) {
     },
     board(k) {
       if (riding) return;
+      staged = false;
+      showStagedLabels();
+      cableLine.visible = true;
       riding = true;
       kind = k;
       rideProgress = 0;
@@ -186,8 +212,8 @@ export function createVehicles(scene, terrainHeight, onEvent) {
       });
 
       if (!riding) {
-        setVehiclePositionsIdle();
-        gondolaCabin.position.y += Math.sin(t * 2) * 0.02;
+        if (!staged) setVehiclePositionsIdle(); // staged: cart/tower/cabin stay parked
+        gondolaCabin.position.y += Math.sin(t * 2) * 0.02; // gondola bob kept in both modes
         return { riding: false, pos: null, kind: null };
       }
 
@@ -220,9 +246,21 @@ export function createVehicles(scene, terrainHeight, onEvent) {
         cartGroup.position.copy(p);
         cartGroup.position.y = terrainHeight(p.x, p.z) + 1.6 + Math.sin(t * 8) * 0.05;
         wheels.forEach(w => { w.rotation.x += dt * 15; });
-        const seat = p.clone().add(new THREE.Vector3(0, 1.4, 0));
+        const seat = p.clone().add(new THREE.Vector3(0, 2.0, 0)); // 1.4 pre-scale; body is 1.55x taller now
         return { riding: true, pos: seat, kind: 'cart' };
       }
+    },
+    stageVehicles(cartPos, gondolaTowerPos) {
+      // QC staging hook: park the ember cart and gondola tower+cabin together so all
+      // vehicles fit one frame. Each pos is [x, z, yaw].
+      staged = true;
+      hideStagedLabels(); // 16x4 name sprites dominate the frame and hide the cart body
+      cableLine.visible = false; // the far end of the cable would read as a stray line in frame
+      cartGroup.position.set(cartPos[0], terrainHeight(cartPos[0], cartPos[1]) + 1.6, cartPos[1]);
+      cartGroup.rotation.y = cartPos[2];
+      const gx = gondolaTowerPos[0], gz = gondolaTowerPos[1], gy = terrainHeight(gx, gz);
+      gondolaTowers[0].group.position.set(gx, gy, gz);
+      gondolaCabin.position.set(gx + 7, gy + 12.5, gz); // beside the tower top: cabin hangs clear of the roof cone (cone spans y+15.5..y+19.5) so the silhouette reads against the sky
     },
     reset() {
       riding = false;
@@ -230,10 +268,18 @@ export function createVehicles(scene, terrainHeight, onEvent) {
       gondolaAt = 0;
       cartAt = 0;
       rideProgress = 0;
+      staged = false;
+      showStagedLabels();
+      cableLine.visible = true;
+      const s0 = gondolaStations[0];
+      gondolaTowers[0].group.position.set(s0.x, terrainHeight(s0.x, s0.z), s0.z); // tower0 back to Bellwood
       setVehiclePositionsIdle();
     },
     state() {
-      return { riding, kind, gondolaAt, cartAt };
+      const r = n => Math.round(n * 10) / 10;
+      return { riding, kind, gondolaAt, cartAt, staged, stagedLabelsVisible: cartSign.visible,
+        cart: [r(cartGroup.position.x), r(cartGroup.position.y), r(cartGroup.position.z)],
+        cabin: [r(gondolaCabin.position.x), r(gondolaCabin.position.y), r(gondolaCabin.position.z)] };
     }
   };
 }

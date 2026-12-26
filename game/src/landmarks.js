@@ -654,6 +654,13 @@ function buildDressing(scene, updates, assets) {
   // Fork marker near spawn; split arrow boards point down each branch.
   const y = terrainHeight(-20, 104), post = new THREE.Group(); post.position.set(-20, y, 104); scene.add(post);
   cyl(post, mat('darkWood', 0x7d5a38), 0, 5.5, 0, 0.52, 0.68, 11, 8);
+  // Ground-contact collar at the fork post base: soil disc + 3 stones, like the tree bases.
+  const collarDisc = mesh(post, cachedGeometry('poleCollarDisc', () => new THREE.CylinderGeometry(1.05, 1.2, 0.18, 12)), mat('poleCollarSoil', 0x3a2c20, 1), 0, 0.04, 0);
+  for (const [sx, sz, sr] of [[1.35, 0.55, 0.85], [-1.15, 1.25, 1.0], [0.35, -1.45, 0.7]]) {
+    const st = mesh(post, cachedGeometry('poleCollarStone', () => new THREE.DodecahedronGeometry(0.32, 0)), mat('poleCollarStoneMat', 0x9a958c, 0.9), sx, 0.06, sz, sr, sr * 0.62, sr * 1.05);
+    st.castShadow = false;
+  }
+  collarDisc.castShadow = false;
   for (const [side, label] of [[-1, 'CAUSEWAY'], [1, 'TERRACE']]) {
     const x = side * 4.1; box(post, mat('board', 0xc7a06b, 0.8, { emissive: 0x2a1c0e, emissiveIntensity: 0.35 }), x, 7.5, 0, 8.2, 1.9, 0.48);
     const tip = mesh(post, new THREE.ConeGeometry(0.82, 1, 3), mat('board'), x + side * 4.45, 7.5, 0, 1.65, 1.9, 0.6, -side * Math.PI / 2); tip.rotation.z = -side * Math.PI / 2;

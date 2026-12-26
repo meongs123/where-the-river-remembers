@@ -28,7 +28,7 @@ const skyCtx = skyCanvas.getContext('2d'), skyGradient = skyCtx.createLinearGrad
 skyGradient.addColorStop(0, '#4f9db8'); skyGradient.addColorStop(0.48, '#8fc7ae'); skyGradient.addColorStop(0.79, '#f2cf8e'); skyGradient.addColorStop(1, '#ffd9a0');
 skyCtx.fillStyle = skyGradient; skyCtx.fillRect(0, 0, 2, 256);
 const skyTexture = new THREE.CanvasTexture(skyCanvas); skyTexture.colorSpace = THREE.SRGBColorSpace;
-scene.background = skyTexture; scene.fog = new THREE.FogExp2(0xf2cf9e, 0.00055);
+scene.background = skyTexture; scene.fog = new THREE.FogExp2(0xa9c6b4, 0.00145);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1800);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -41,7 +41,7 @@ const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, windo
 const smaaPass = new SMAAPass(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
 smaaPass.enabled = false;
 composer.addPass(bloomPass); composer.addPass(smaaPass); composer.addPass(new OutputPass());
-const hemi = new THREE.HemisphereLight(0xffd0a1, 0x7a8f5a, 2.45);
+const hemi = new THREE.HemisphereLight(0xffd0a1, 0x688a62, 2.45);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffbd82, 3.75);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -54,9 +54,9 @@ scene.add(sun); scene.add(sun.target);
 const DUSK_STOPS = [0, 0.48, 0.79, 1];
 const DUSK_COLORS = {
   sky: [['#4f9db8', '#3a3670'], ['#8fc7ae', '#6a558f'], ['#f2cf8e', '#b45f76'], ['#ffd9a0', '#e07f52']],
-  fog: ['#f2cf9e', '#e07f52'],
+  fog: ['#a9c6b4', '#d98a63'],
   sun: ['#ffbd82', '#ff8a5c'],
-  hemi: [['#ffd0a1', '#6a5a9f'], ['#7a8f5a', '#4a3f5f']],
+  hemi: [['#ffd0a1', '#6a5a9f'], ['#688a62', '#4a3f5f']],
 };
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -203,7 +203,7 @@ let cullLastX = SPAWN.x, cullLastZ = SPAWN.z, cullLastT = -1;
 runDistanceCull(cullLastX, cullLastZ); // first pass at collect time, using the spawn reference
 const player = createPlayer(scene, colliders, assets);
 
-// Small static props in distant districts read as fog silhouettes anyway (FogExp2 0.00055,
+// Small static props in distant districts read as fog silhouettes anyway (FogExp2 0.00145,
 // camera far 1800); hiding them beyond their cull distance removes the 700+ draw-call tail
 // without changing what the player can see. Large things (maxDim > 40: terrain, water, sky,
 // big landmark masses) stay fully visible. Toggle only objects that were visible at collect
@@ -698,6 +698,24 @@ window.__game = {
   deliverContract: () => interact(),
   teleport(x, z) { player.setPosition(x, z); player.resetCamera(camera); },
   mountHorse() { interact(); },
-  resetCamera() { player.resetCamera(camera); }
+  resetCamera() { player.resetCamera(camera); },
+  // QC vehicle staging: park all four vehicles (horse, ember cart, skiff, gondola tower+cabin)
+  // around the courier in one frame. opts = {horse:[x,z,yaw], cart:[x,z,yaw], skiff:[x,z,yaw], gondola:[x,z,yaw]}.
+  stageVehicles(opts) {
+    const r = n => Math.round(n * 10) / 10;
+    vehicles.stageVehicles(opts.cart, opts.gondola);
+    skiff.stageAt(opts.skiff[0], opts.skiff[1], opts.skiff[2]);
+    skiff.group.position.y = tide.state.waterY; // waterline immediately; bob takes over on next update
+    const horse = horses.horses[0].group;
+    horse.position.set(opts.horse[0], terrainHeight(opts.horse[0], opts.horse[1]), opts.horse[1]);
+    horse.rotation.y = opts.horse[2];
+    const vs = vehicles.state();
+    return {
+      horse: [r(horse.position.x), r(horse.position.y), r(horse.position.z)],
+      cart: vs.cart,
+      skiff: [r(skiff.group.position.x), r(skiff.group.position.y), r(skiff.group.position.z)],
+      gondola: vs.cabin
+    };
+  }
 };
 animate();

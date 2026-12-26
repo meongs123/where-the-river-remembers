@@ -233,6 +233,42 @@ export function createDressing(scene, terrainHeight) {
     });
   });
 
+  // Ground-contact collars for the street-lantern posts: instanced soil discs + 2 stones
+  // per post (2 draw calls total, like the tree-base contact layers).
+  const frac = v => ((v % 1) + 1) % 1;
+  const collarCount = lanternZCoords.reduce((n, gi) => n + gi.xs.length, 0);
+  if (collarCount) {
+    const collarCollars = [];
+    lanternZCoords.forEach(gi => gi.xs.forEach(x => {
+      const ty = terrainHeight ? terrainHeight(x, gi.z) : 0;
+      collarCollars.push([x, ty, gi.z]);
+    }));
+    const discGeo = new THREE.CylinderGeometry(1.0, 1.15, 0.16, 12);
+    const stoneGeo = new THREE.DodecahedronGeometry(0.26, 0);
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.9 });
+    const discIM = new THREE.InstancedMesh(discGeo, soilMat, collarCollars.length);
+    const stoneIM = new THREE.InstancedMesh(stoneGeo, stoneMat, collarCollars.length * 2);
+    const dummy = new THREE.Object3D();
+    collarCollars.forEach(([cx, cy, cz], i) => {
+      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+      dummy.position.set(cx, cy + 0.04, cz);
+      discIM.setMatrixAt(i, dummy.matrix);
+      for (let k = 0; k < 2; k++) {
+        const a = frac(cx * 7.3 + cz * 3.1 + k * 5.9) * Math.PI * 2 + k * Math.PI;
+        const r = 1.25 + frac(cx * 3.7 + cz * 9.1 + k * 2.3) * 0.5, s = 0.8 + 0.45 * frac(cx * 5.1 + cz * 4.3 + k * 7.7);
+        dummy.position.set(cx + Math.cos(a) * r, cy + 0.05, cz + Math.sin(a) * r);
+        dummy.scale.set(s, s * 0.6, s * 1.1);
+        stoneIM.setMatrixAt(i * 2 + k, dummy.matrix);
+      }
+    });
+    for (const im of [discIM, stoneIM]) {
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
+      group.add(im);
+    }
+  }
+
 
   const gondolaGroup = new THREE.Group();
   gondolaGroup.scale.set(2.5, 2.5, 2.5);
@@ -330,12 +366,48 @@ export function createDressing(scene, terrainHeight) {
   ];
 
   const trunkGeom = new THREE.CylinderGeometry(0.9, 1.2, 15, 8);
+  // Ground-contact detail for the accent trees: root flare, soil mound, radiating wedges, stones.
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+  const treeStoneMat = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.9 });
+  const flareGeom = new THREE.ConeGeometry(1.7, 0.9, 8);
+  const moundGeom = new THREE.CylinderGeometry(2.6, 2.9, 0.22, 14);
+  const wedgeGeom = new THREE.ConeGeometry(0.7, 2.4, 5);
+  wedgeGeom.rotateZ(-Math.PI / 2); // lay flat: tip toward local +X
+  wedgeGeom.scale(1, 0.35, 0.6); // hug the ground
+  wedgeGeom.translate(0.8, 0, 0); // root end near the trunk
+  const stoneGeom = new THREE.DodecahedronGeometry(0.55, 0);
   treeLocations.forEach(tl => {
     const ty = terrainHeight ? terrainHeight(tl.x, tl.z) : 0;
     const trunk = new THREE.Mesh(trunkGeom, barkMat);
     trunk.position.set(tl.x, ty + 7.5, tl.z);
     trunk.rotation.z = (rnd() - 0.5) * 0.2;
     trunk.castShadow = true; group.add(trunk);
+
+    const flare = new THREE.Mesh(flareGeom, barkMat); // root flare: sunk 0.15, covers the trunk base
+    flare.position.set(tl.x, ty - 0.15, tl.z);
+    flare.scale.setScalar(0.9 + rnd() * 0.35);
+    flare.rotation.y = rnd() * Math.PI;
+    flare.castShadow = false; flare.receiveShadow = true; group.add(flare);
+    const mound = new THREE.Mesh(moundGeom, soilMat); // soil mound disc just above terrain
+    mound.position.set(tl.x, ty + 0.04, tl.z);
+    mound.scale.set(1, 1, 1 + rnd() * 0.2);
+    mound.castShadow = false; mound.receiveShadow = true; group.add(mound);
+    for (let w = 0; w < 3; w++) { // radiating root wedges, flattened cones pointing outward
+      const wedge = new THREE.Mesh(wedgeGeom, barkMat);
+      const a = rnd() * Math.PI * 2 + w * (Math.PI * 2 / 3);
+      wedge.position.set(tl.x, ty + 0.1, tl.z);
+      wedge.rotation.y = -a; // point the tip radially outward
+      wedge.scale.set(0.8 + rnd() * 0.4, 1, 0.8 + rnd() * 0.4);
+      wedge.castShadow = false; wedge.receiveShadow = true; group.add(wedge);
+    }
+    for (let s = 0; s < 2; s++) { // entry-point stones, radius 1.8-2.8
+      const st = new THREE.Mesh(stoneGeom, treeStoneMat);
+      const a = rnd() * Math.PI * 2, r = 1.8 + rnd() * 1.0;
+      st.position.set(tl.x + Math.cos(a) * r, ty + 0.06, tl.z + Math.sin(a) * r);
+      st.scale.set(0.7 + rnd() * 0.6, 0.4 + rnd() * 0.25, 0.7 + rnd() * 0.6);
+      st.rotation.y = rnd() * Math.PI;
+      st.castShadow = false; st.receiveShadow = true; group.add(st);
+    }
 
     const leafData = leafCluster(tl.tint);
     const canopyMat = new THREE.MeshStandardMaterial({
